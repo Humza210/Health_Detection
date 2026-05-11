@@ -1,0 +1,45 @@
+"""Centralised app config sourced from environment variables."""
+from functools import lru_cache
+from typing import List
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore"
+    )
+
+    app_env: str = "development"
+    app_host: str = "0.0.0.0"
+    app_port: int = 8000
+    log_level: str = "INFO"
+
+    mongodb_uri: str = "mongodb://localhost:27017"
+    mongodb_db_name: str = "agileworld"
+
+    jwt_secret_key: str = "change-me-in-production"
+    jwt_algorithm: str = "HS256"
+    jwt_expires_minutes: int = 60
+
+    model_path: str = "ml/checkpoints/mental_health_cnn.keras"
+    model_input_size: int = 224
+    prediction_cache_size: int = 512
+
+    allowed_origins: str = "http://localhost:3000"
+    max_upload_bytes: int = 8 * 1024 * 1024
+
+    @field_validator("allowed_origins")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        return v.strip()
+
+    @property
+    def cors_origins(self) -> List[str]:
+        return [o.strip() for o in self.allowed_origins.split(",") if o.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

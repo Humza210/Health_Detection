@@ -1,0 +1,36 @@
+import React from 'react';
+import { Routes, Route, Link, Navigate } from 'react-router-dom';
+import Home from './pages/Home';
+import Detect from './pages/Detect';
+import About from './pages/About';
+import Login from './pages/Login';
+import History from './pages/History';
+import Header from './components/Header';
+import Disclaimer from './components/Disclaimer';
+import { isAuthed } from './api/client';
+
+function RequireAuth({ children }) {
+  return isAuthed() ? children : <Navigate to="/login" replace />;
+}
+
+export default function App() {
+  return (
+    <div className="app">
+      <Header />
+      <Disclaimer />
+      <main className="app-main">
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/about" element={<About />} />
+          <Route path="/detect" element={<RequireAuth><Detect /></RequireAuth>} />
+          <Route path="/history" element={<RequireAuth><History /></RequireAuth>} />
+        </Routes>
+      </main>
+      <footer className="app-footer">
+        <Link to="/about">About</Link>
+        <span>&copy; AgileWorld — research demo</span>
+      </footer>
+    </div>
+  );
+}
