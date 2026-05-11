@@ -20,11 +20,20 @@ _state = Database()
 
 
 async def connect_to_mongo() -> None:
+    """Open the client lazily — don't crash the app if Mongo is unreachable.
+
+    We deliberately swallow connection / index errors here so the API still
+    boots (and /health stays green) when, for example, the Atlas IP allowlist
+    hasn't been updated yet. /health/db will surface the real error.
+    """
     settings = get_settings()
     log.info("Connecting to MongoDB at %s", settings.mongodb_uri.split("@")[-1])
     _state.client = AsyncIOMotorClient(settings.mongodb_uri, serverSelectionTimeoutMS=5000)
     _state.db = _state.client[settings.mongodb_db_name]
-    await _ensure_indexes()
+    try:
+        await _ensure_indexes()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Index setup deferred — Mongo unreachable at startup: %s", exc)
 
 
 async def close_mongo_connection() -> None:
