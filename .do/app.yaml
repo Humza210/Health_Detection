@@ -1,0 +1,100 @@
+# Digital Ocean App Platform spec — both components from one repo + branch.
+#
+# To use:
+#   1. Push this file to main (Claude does this for you).
+#   2. In the DO dashboard: Create App -> Import App Spec -> point at this file
+#      OR paste the contents.
+#   3. Fill in the two secrets when DO prompts: MONGODB_URI, JWT_SECRET_KEY.
+#   4. Deploy. Verify with `curl https://<your-app>.ondigitalocean.app/api/v1/health/db`.
+#
+# Cost: backend on basic-xxs ($5/mo) + frontend Static Site (free).
+
+name: agileworld
+region: nyc
+
+services:
+  - name: backend
+    source_dir: backend
+    github:
+      repo: Humza210/Health_Detectiion
+      branch: main
+      deploy_on_push: true
+    environment_slug: python
+    build_command: pip install --no-cache-dir -r requirements.txt
+    run_command: uvicorn app.main:app --host 0.0.0.0 --port 8080
+    http_port: 8080
+    instance_count: 1
+    instance_size_slug: basic-xxs
+    health_check:
+      http_path: /api/v1/health
+      initial_delay_seconds: 20
+      period_seconds: 30
+      timeout_seconds: 5
+      success_threshold: 1
+      failure_threshold: 3
+    routes:
+      - path: /api
+        preserve_path_prefix: true
+    envs:
+      - key: APP_ENV
+        scope: RUN_AND_BUILD_TIME
+        value: production
+      - key: APP_PORT
+        scope: RUN_AND_BUILD_TIME
+        value: "8080"
+      - key: LOG_LEVEL
+        scope: RUN_AND_BUILD_TIME
+        value: INFO
+      - key: MONGODB_URI
+        scope: RUN_TIME
+        type: SECRET
+        value: "REPLACE_ME"
+      - key: MONGODB_DB_NAME
+        scope: RUN_AND_BUILD_TIME
+        value: agileworld
+      - key: JWT_SECRET_KEY
+        scope: RUN_TIME
+        type: SECRET
+        value: "REPLACE_ME"
+      - key: JWT_ALGORITHM
+        scope: RUN_AND_BUILD_TIME
+        value: HS256
+      - key: JWT_EXPIRES_MINUTES
+        scope: RUN_AND_BUILD_TIME
+        value: "60"
+      - key: MODEL_PATH
+        scope: RUN_AND_BUILD_TIME
+        value: ml/checkpoints/mental_health_cnn.keras
+      - key: MODEL_INPUT_SIZE
+        scope: RUN_AND_BUILD_TIME
+        value: "224"
+      - key: PREDICTION_CACHE_SIZE
+        scope: RUN_AND_BUILD_TIME
+        value: "512"
+      - key: MAX_UPLOAD_BYTES
+        scope: RUN_AND_BUILD_TIME
+        value: "8388608"
+      - key: ALLOWED_ORIGINS
+        scope: RUN_AND_BUILD_TIME
+        value: ${APP_URL}
+
+static_sites:
+  - name: frontend
+    source_dir: frontend
+    github:
+      repo: Humza210/Health_Detectiion
+      branch: main
+      deploy_on_push: true
+    environment_slug: node-js
+    build_command: npm ci --no-audit --no-fund && npm run build
+    output_dir: build
+    catchall_document: index.html
+    routes:
+      - path: /
+    envs:
+      - key: REACT_APP_API_BASE_URL
+        scope: BUILD_TIME
+        value: ${APP_URL}/api/v1
+      - key: CI
+        scope: BUILD_TIME
+        value: "false"
