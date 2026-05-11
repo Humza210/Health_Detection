@@ -86,7 +86,7 @@ static_sites:
       branch: main
       deploy_on_push: true
     environment_slug: node-js
-    build_command: npm ci --no-audit --no-fund && npm run build
+    build_command: npm install --no-audit --no-fund && npm run build
     output_dir: build
     catchall_document: index.html
     routes:
