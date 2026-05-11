@@ -68,6 +68,26 @@ cd backend && pytest -q
 cd ../frontend && npm test -- --watchAll=false
 ```
 
+## Training the model
+
+We use Kaggle's FER-2013-family datasets and remap their expression labels
+to `{depression, anxiety, neutral}` as a research proxy. Full rationale,
+dataset slugs and label table are in `backend/ml/DATASETS.md`.
+
+```bash
+cd backend
+pip install -r ml/requirements-train.txt
+# auth: place kaggle.json at ~/.kaggle/ OR set KAGGLE_USERNAME / KAGGLE_KEY
+python -m ml.kaggle_download
+python -m ml.prepare_dataset --clean
+python -m ml.train --data ml/data/prepared --output ml/checkpoints \
+    --epochs 12 --fine-tune-epochs 6
+```
+
+Or open `backend/ml/colab_train.ipynb` in Colab for a one-click GPU run.
+The resulting `ml/checkpoints/mental_health_cnn.keras` is what `MODEL_PATH`
+in `.env` should point to.
+
 ## Deployment
 
 - **Frontend** — pushed to `main` is auto-built by AWS Amplify using
