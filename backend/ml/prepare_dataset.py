@@ -1,18 +1,25 @@
 """
-Remap raw Kaggle facial-expression datasets into the 3-class layout the
-CNN expects:
+Remap raw Kaggle facial-expression datasets into the 7-class FER layout
+the CNN expects:
 
     ml/data/prepared/
-        depression/*.jpg     ← from `sad`
-        anxiety/*.jpg        ← from `fear`
-        neutral/*.jpg        ← from `neutral`
+        angry/*.jpg
+        disgust/*.jpg
+        fear/*.jpg
+        happy/*.jpg
+        neutral/*.jpg
+        sad/*.jpg
+        surprise/*.jpg
 
-Other expression classes (happy / angry / disgust / surprise) are
-dropped — see ml/DATASETS.md for the rationale.
+We keep all 7 classes — the API derives 3 wellbeing indicators
+(depression/anxiety/neutral) from these emotions at inference time, but the
+model itself is trained on the full emotion space. This gives users a
+useful primary signal (the actual emotion) plus the experimental derived
+indicators as supplementary context.
 
 The script walks every dataset under ml/data/raw/, finds folders whose
-*name* matches the source expression labels (case-insensitive), and
-copies their images into the target layout. Duplicate filenames are
+*name* matches the source emotion labels (case-insensitive), and copies
+their images into the target layout. Duplicate filenames are
 disambiguated with a per-source prefix.
 """
 from __future__ import annotations
@@ -26,14 +33,26 @@ from typing import Dict, List
 
 log = logging.getLogger("prepare")
 
-# source expression name (lower-cased) → target class (or None to drop)
+# Source folder name (lower-cased) → target FER-2013 class.
+# Includes a few common synonyms found across the Kaggle re-distributions.
 LABEL_MAP: Dict[str, str] = {
-    "sad": "depression",
-    "sadness": "depression",
-    "fear": "anxiety",
-    "fearful": "anxiety",
+    "angry": "angry",
+    "anger": "angry",
+    "disgust": "disgust",
+    "disgusted": "disgust",
+    "fear": "fear",
+    "fearful": "fear",
+    "happy": "happy",
+    "happiness": "happy",
     "neutral": "neutral",
+    "sad": "sad",
+    "sadness": "sad",
+    "surprise": "surprise",
+    "surprised": "surprise",
 }
+
+# Final canonical class list — what the model is trained on, in this order.
+CLASSES: List[str] = ["angry", "disgust", "fear", "happy", "neutral", "sad", "surprise"]
 
 VALID_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 
@@ -79,7 +98,7 @@ def main() -> None:
         shutil.rmtree(out_root)
     out_root.mkdir(parents=True, exist_ok=True)
 
-    totals: Dict[str, int] = {"depression": 0, "anxiety": 0, "neutral": 0}
+    totals: Dict[str, int] = {c: 0 for c in CLASSES}
 
     # iterate per source dataset (each top-level dir under input)
     for source_dir in sorted(p for p in in_root.iterdir() if p.is_dir()):

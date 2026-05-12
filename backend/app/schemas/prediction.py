@@ -1,24 +1,42 @@
 from datetime import datetime
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
 
-class PredictionScores(BaseModel):
+class EmotionScores(BaseModel):
+    """7-class FER-2013 facial-expression probabilities (sum to 1.0)."""
+    angry:    float = Field(ge=0.0, le=1.0)
+    disgust:  float = Field(ge=0.0, le=1.0)
+    fear:     float = Field(ge=0.0, le=1.0)
+    happy:    float = Field(ge=0.0, le=1.0)
+    neutral:  float = Field(ge=0.0, le=1.0)
+    sad:      float = Field(ge=0.0, le=1.0)
+    surprise: float = Field(ge=0.0, le=1.0)
+
+
+class IndicatorScores(BaseModel):
+    """Derived 3-class wellbeing indicators (depression/anxiety/neutral)."""
     depression: float = Field(ge=0.0, le=1.0)
-    anxiety: float = Field(ge=0.0, le=1.0)
-    neutral: float = Field(ge=0.0, le=1.0)
+    anxiety:    float = Field(ge=0.0, le=1.0)
+    neutral:    float = Field(ge=0.0, le=1.0)
 
 
 class PredictionResponse(BaseModel):
     id: str
-    scores: PredictionScores
-    top_label: str
-    confidence: float
+    # 7-class emotion view — null only for legacy 3-class checkpoints
+    emotion: Optional[EmotionScores] = None
+    top_emotion: Optional[str] = None
+    emotion_confidence: Optional[float] = None
+    # Always present: 3-class wellbeing proxy (derived from emotion when available)
+    indicators: IndicatorScores
+    top_indicator: str
+    indicator_confidence: float
     face_detected: bool
     disclaimer: str = (
-        "This result is from an experimental model and is NOT a medical "
-        "diagnosis. Please consult a licensed professional for any concerns."
+        "Emotion analysis is experimental and the wellbeing indicators are "
+        "derived from facial cues only — this is NOT a medical diagnosis. "
+        "Please consult a licensed professional for any concerns."
     )
     created_at: datetime
 
@@ -26,9 +44,11 @@ class PredictionResponse(BaseModel):
 class PredictionRecord(BaseModel):
     id: str
     user_id: str
-    scores: Dict[str, float]
-    top_label: str
-    confidence: float
+    emotion: Optional[Dict[str, float]] = None
+    indicators: Dict[str, float]
+    top_emotion: Optional[str] = None
+    top_indicator: str
+    indicator_confidence: float
     created_at: datetime
 
 

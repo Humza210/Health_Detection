@@ -24,7 +24,7 @@ from typing import Tuple
 
 def build_model(
     input_size: int = 224,
-    num_classes: int = 3,
+    num_classes: int = 7,
     fine_tune: bool = False,
     fine_tune_from: int = 100,
 ):

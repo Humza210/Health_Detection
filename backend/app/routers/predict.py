@@ -4,7 +4,11 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 
 from ..config import get_settings
 from ..models.prediction_repo import PredictionRepository
-from ..schemas.prediction import PredictionResponse, PredictionScores
+from ..schemas.prediction import (
+    EmotionScores,
+    IndicatorScores,
+    PredictionResponse,
+)
 from ..services.inference import predict_from_bytes
 from ..utils.algorithms import SlidingWindowRateLimiter
 from ..utils.security import get_current_user_id
@@ -33,27 +37,38 @@ async def predict(
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Image too large")
 
     try:
-        scores, face_detected = predict_from_bytes(raw)
+        result = predict_from_bytes(raw)
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
 
-    top_label = max(scores, key=scores.get)
-    confidence = float(scores[top_label])
+    emotion = result.emotion
+    indicators = result.indicators
+
+    top_emotion = max(emotion, key=emotion.get) if emotion else None
+    emotion_confidence = float(emotion[top_emotion]) if (emotion and top_emotion) else None
+    top_indicator = max(indicators, key=indicators.get)
+    indicator_confidence = float(indicators[top_indicator])
 
     repo = PredictionRepository()
     saved = await repo.insert(
         user_id=user_id,
-        scores=scores,
-        top_label=top_label,
-        confidence=confidence,
-        face_detected=face_detected,
+        emotion=emotion,
+        indicators=indicators,
+        top_emotion=top_emotion,
+        emotion_confidence=emotion_confidence,
+        top_indicator=top_indicator,
+        indicator_confidence=indicator_confidence,
+        face_detected=result.face_detected,
     )
 
     return PredictionResponse(
         id=str(saved["_id"]),
-        scores=PredictionScores(**scores),
-        top_label=top_label,
-        confidence=confidence,
-        face_detected=face_detected,
+        emotion=EmotionScores(**emotion) if emotion else None,
+        top_emotion=top_emotion,
+        emotion_confidence=emotion_confidence,
+        indicators=IndicatorScores(**indicators),
+        top_indicator=top_indicator,
+        indicator_confidence=indicator_confidence,
+        face_detected=result.face_detected,
         created_at=saved.get("created_at", datetime.now(timezone.utc)),
     )
