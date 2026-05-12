@@ -47,4 +47,10 @@ export const api = {
   },
   history: (limit = 50, skip = 0) =>
     request(`/history?limit=${limit}&skip=${skip}`),
+  createSession: (payload) =>
+    request('/sessions', { method: 'POST', body: payload }),
+  listSessions: (limit = 50, skip = 0) =>
+    request(`/sessions?limit=${limit}&skip=${skip}`),
+  getSession: (id) => request(`/sessions/${id}`),
+  deleteSession: (id) => request(`/sessions/${id}`, { method: 'DELETE' }),
 };

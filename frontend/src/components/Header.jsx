@@ -10,6 +10,7 @@ export default function Header() {
       <Link to="/" className="brand">AgileWorld</Link>
       <nav>
         <Link to="/detect">Detect</Link>
+        <Link to="/sessions">Sessions</Link>
         <Link to="/history">History</Link>
         <Link to="/about">About</Link>
         {authed ? (

@@ -1,0 +1,118 @@
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+
+from ..models.session_repo import SessionRepository
+from ..schemas.session import (
+    SessionCreate,
+    SessionListItem,
+    SessionListResponse,
+    SessionResponse,
+    SessionSummary,
+)
+from ..services.session_aggregator import summarise
+from ..utils.security import get_current_user_id
+
+router = APIRouter(prefix="/sessions", tags=["sessions"])
+
+MAX_FRAMES_PER_SESSION = 1800   # 1 hr at 0.5 Hz — generous upper bound
+
+
+@router.post("", response_model=SessionResponse, status_code=status.HTTP_201_CREATED)
+async def create_session(
+    payload: SessionCreate,
+    user_id: str = Depends(get_current_user_id),
+) -> SessionResponse:
+    """Persist a completed session. Frames are computed client-side by
+    calling /predict for each captured webcam image, then batched here."""
+    if not payload.frames:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "session has no frames")
+    if len(payload.frames) > MAX_FRAMES_PER_SESSION:
+        raise HTTPException(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            f"too many frames (max {MAX_FRAMES_PER_SESSION})",
+        )
+
+    duration_ms = int((payload.ended_at - payload.started_at).total_seconds() * 1000)
+    if duration_ms < 0:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "ended_at is before started_at")
+
+    frames_as_dicts = [f.model_dump() for f in payload.frames]
+    summary = summarise(frames_as_dicts, duration_ms=duration_ms)
+
+    repo = SessionRepository()
+    saved = await repo.create(
+        user_id=user_id,
+        label=payload.label,
+        notes=payload.notes,
+        started_at=payload.started_at,
+        ended_at=payload.ended_at,
+        frames=frames_as_dicts,
+        summary=summary,
+    )
+
+    return SessionResponse(
+        id=str(saved["_id"]),
+        user_id=saved["user_id"],
+        label=saved["label"],
+        notes=saved.get("notes"),
+        started_at=saved["started_at"],
+        ended_at=saved["ended_at"],
+        frames=payload.frames,
+        summary=SessionSummary(**saved["summary"]),
+        created_at=saved["created_at"],
+    )
+
+
+@router.get("", response_model=SessionListResponse)
+async def list_sessions(
+    user_id: str = Depends(get_current_user_id),
+    limit: int = Query(50, ge=1, le=200),
+    skip: int = Query(0, ge=0),
+) -> SessionListResponse:
+    repo = SessionRepository()
+    docs = await repo.list_for_user(user_id, limit=limit, skip=skip)
+    total = await repo.count_for_user(user_id)
+    items = [
+        SessionListItem(
+            id=str(d["_id"]),
+            label=d["label"],
+            started_at=d["started_at"],
+            ended_at=d["ended_at"],
+            summary=SessionSummary(**d["summary"]),
+            created_at=d["created_at"],
+        )
+        for d in docs
+    ]
+    return SessionListResponse(items=items, total=total)
+
+
+@router.get("/{session_id}", response_model=SessionResponse)
+async def get_session(
+    session_id: str,
+    user_id: str = Depends(get_current_user_id),
+) -> SessionResponse:
+    repo = SessionRepository()
+    d = await repo.get(session_id, user_id)
+    if not d:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "session not found")
+    return SessionResponse(
+        id=str(d["_id"]),
+        user_id=d["user_id"],
+        label=d["label"],
+        notes=d.get("notes"),
+        started_at=d["started_at"],
+        ended_at=d["ended_at"],
+        frames=d["frames"],
+        summary=SessionSummary(**d["summary"]),
+        created_at=d["created_at"],
+    )
+
+
+@router.delete("/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_session(
+    session_id: str,
+    user_id: str = Depends(get_current_user_id),
+) -> None:
+    repo = SessionRepository()
+    ok = await repo.delete(session_id, user_id)
+    if not ok:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "session not found")
