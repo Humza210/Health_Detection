@@ -1,0 +1,75 @@
+"""MongoDB session repository."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+from bson import ObjectId
+
+from ..database import get_db
+
+
+class SessionRepository:
+    COLLECTION = "sessions"
+
+    def __init__(self, db=None):
+        self._db = db
+
+    @property
+    def col(self):
+        return (self._db or get_db())[self.COLLECTION]
+
+    async def ensure_indexes(self) -> None:
+        await self.col.create_index([("user_id", 1), ("created_at", -1)])
+
+    async def create(
+        self,
+        user_id: str,
+        label: str,
+        notes: Optional[str],
+        started_at: datetime,
+        ended_at: datetime,
+        frames: List[Dict[str, Any]],
+        summary: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        doc = {
+            "user_id": user_id,
+            "label": label,
+            "notes": notes,
+            "started_at": started_at,
+            "ended_at": ended_at,
+            "frames": frames,
+            "summary": summary,
+            "created_at": datetime.now(timezone.utc),
+        }
+        result = await self.col.insert_one(doc)
+        doc["_id"] = result.inserted_id
+        return doc
+
+    async def get(self, session_id: str, user_id: str) -> Optional[Dict[str, Any]]:
+        try:
+            oid = ObjectId(session_id)
+        except Exception:  # noqa: BLE001
+            return None
+        return await self.col.find_one({"_id": oid, "user_id": user_id})
+
+    async def list_for_user(
+        self, user_id: str, limit: int = 50, skip: int = 0,
+    ) -> List[Dict[str, Any]]:
+        # exclude the (potentially large) frames array from the list view
+        cursor = self.col.find(
+            {"user_id": user_id},
+            projection={"frames": 0},
+        ).sort("created_at", -1).skip(skip).limit(limit)
+        return [doc async for doc in cursor]
+
+    async def count_for_user(self, user_id: str) -> int:
+        return await self.col.count_documents({"user_id": user_id})
+
+    async def delete(self, session_id: str, user_id: str) -> bool:
+        try:
+            oid = ObjectId(session_id)
+        except Exception:  # noqa: BLE001
+            return False
+        result = await self.col.delete_one({"_id": oid, "user_id": user_id})
+        return result.deleted_count == 1

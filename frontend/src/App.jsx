@@ -5,6 +5,9 @@ import Detect from './pages/Detect';
 import About from './pages/About';
 import Login from './pages/Login';
 import History from './pages/History';
+import Sessions from './pages/Sessions';
+import SessionRecord from './pages/SessionRecord';
+import SessionDetail from './pages/SessionDetail';
 import Header from './components/Header';
 import Disclaimer from './components/Disclaimer';
 import { isAuthed } from './api/client';
@@ -25,6 +28,9 @@ export default function App() {
           <Route path="/about" element={<About />} />
           <Route path="/detect" element={<RequireAuth><Detect /></RequireAuth>} />
           <Route path="/history" element={<RequireAuth><History /></RequireAuth>} />
+          <Route path="/sessions" element={<RequireAuth><Sessions /></RequireAuth>} />
+          <Route path="/sessions/new" element={<RequireAuth><SessionRecord /></RequireAuth>} />
+          <Route path="/sessions/:id" element={<RequireAuth><SessionDetail /></RequireAuth>} />
         </Routes>
       </main>
       <footer className="app-footer">
