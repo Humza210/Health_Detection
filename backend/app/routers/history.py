@@ -40,6 +40,7 @@ async def list_history(
                 top_emotion=d.get("top_emotion"),
                 top_indicator=d["top_indicator"],
                 indicator_confidence=d["indicator_confidence"],
+                description=d.get("description"),
                 created_at=d["created_at"],
             )
         )

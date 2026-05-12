@@ -77,6 +77,29 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .error { color: var(--danger); }
 .muted-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin: 6px 0; }
 
+/* Description card — friendly natural-language summary above the bars */
+.description-card {
+  background: linear-gradient(135deg, rgba(93, 169, 255, 0.10), rgba(184, 137, 255, 0.10));
+  border: 1px solid rgba(93, 169, 255, 0.25);
+  border-radius: 12px;
+  padding: 18px 20px;
+  margin-bottom: 16px;
+}
+.description-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  color: var(--accent);
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+.description-text {
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--fg);
+  margin: 0;
+}
+
 /* Emotion panel — primary, full-width hero of the result */
 .emotion-panel {
   background: linear-gradient(135deg, #131a33 0%, #0f1530 100%);

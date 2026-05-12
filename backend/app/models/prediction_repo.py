@@ -28,6 +28,7 @@ class PredictionRepository:
         emotion_confidence: Optional[float],
         top_indicator: str,
         indicator_confidence: float,
+        description: Optional[str],
         face_detected: bool,
     ) -> Dict[str, Any]:
         doc = {
@@ -38,6 +39,7 @@ class PredictionRepository:
             "emotion_confidence": emotion_confidence,
             "top_indicator": top_indicator,
             "indicator_confidence": indicator_confidence,
+            "description": description,
             "face_detected": face_detected,
             "created_at": datetime.now(timezone.utc),
         }
