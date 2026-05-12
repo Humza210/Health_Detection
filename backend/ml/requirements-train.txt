@@ -2,9 +2,8 @@
 # inherit from ../requirements.txt because that pins tensorflow-cpu for
 # production while Colab needs GPU-capable tensorflow.
 #
-# Colab already ships a recent tensorflow; the notebook's pip install step
-# upgrades it to 2.20.x. We only add the small extras needed by the
-# training pipeline.
+# Colab already ships recent numpy + tensorflow with matching ABIs.
+# Do NOT pin numpy here — pinning to <2 broke binary compatibility with
+# Colab's pre-built TF / SciPy / sklearn wheels.
 kaggle==1.6.17
-numpy<2
 pillow
