@@ -25,15 +25,28 @@ async def connect_to_mongo() -> None:
     We deliberately swallow connection / index errors here so the API still
     boots (and /health stays green) when, for example, the Atlas IP allowlist
     hasn't been updated yet. /health/db will surface the real error.
+
+    Timeouts are tight on purpose: 3s for server selection / connect, 5s for
+    socket reads. Without these, motor will wait up to 30s on a silently
+    dropped packet (e.g. Atlas IP allowlist blocking), which makes the
+    front-end see an opaque gateway 503 instead of a clean app-level 503.
     """
     settings = get_settings()
-    log.info("Connecting to MongoDB at %s", settings.mongodb_uri.split("@")[-1])
-    _state.client = AsyncIOMotorClient(settings.mongodb_uri, serverSelectionTimeoutMS=5000)
+    safe_host = settings.mongodb_uri.split("@")[-1].split("?")[0]
+    log.info("Connecting to MongoDB at %s", safe_host)
+    _state.client = AsyncIOMotorClient(
+        settings.mongodb_uri,
+        serverSelectionTimeoutMS=3000,
+        connectTimeoutMS=3000,
+        socketTimeoutMS=5000,
+        appname="agileworld-api",
+    )
     _state.db = _state.client[settings.mongodb_db_name]
     try:
         await _ensure_indexes()
+        log.info("MongoDB connection OK (db=%s)", settings.mongodb_db_name)
     except Exception as exc:  # noqa: BLE001
-        log.warning("Index setup deferred — Mongo unreachable at startup: %s", exc)
+        log.warning("MongoDB not reachable at startup: %s: %s", exc.__class__.__name__, exc)
 
 
 async def close_mongo_connection() -> None:

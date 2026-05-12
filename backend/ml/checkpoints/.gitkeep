@@ -1,0 +1,3 @@
+# Production model weights live here.
+# `mental_health_cnn.keras` is committed at the repo root via the
+# `!backend/ml/checkpoints/mental_health_cnn.keras` exception in .gitignore.

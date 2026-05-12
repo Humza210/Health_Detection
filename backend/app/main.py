@@ -4,8 +4,10 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pymongo.errors import PyMongoError
 
 from .config import get_settings
 from .database import close_mongo_connection, connect_to_mongo
@@ -50,6 +52,29 @@ def create_app() -> FastAPI:
     app.include_router(auth.router, prefix=api_prefix)
     app.include_router(predict.router, prefix=api_prefix)
     app.include_router(history.router, prefix=api_prefix)
+
+    @app.exception_handler(PyMongoError)
+    async def _mongo_exc_handler(request: Request, exc: PyMongoError) -> JSONResponse:
+        # Any Motor/pymongo error in any route becomes a clean 503 JSON instead
+        # of FastAPI's default 500. The frontend can branch on `error` and we
+        # avoid generic gateway 503 pages when the driver hangs.
+        log.error(
+            "PyMongo error on %s %s: %s: %s",
+            request.method, request.url.path, exc.__class__.__name__, exc,
+        )
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": "database_unavailable",
+                "type": exc.__class__.__name__,
+                "detail": str(exc),
+                "hint": (
+                    "Verify (1) Atlas Network Access allows 0.0.0.0/0 and is ACTIVE, "
+                    "(2) the DB user has readWrite, "
+                    "(3) the password in MONGODB_URI is URL-encoded."
+                ),
+            },
+        )
 
     @app.get("/")
     async def root() -> dict:
