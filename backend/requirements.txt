@@ -11,10 +11,11 @@ bcrypt==4.0.1
 numpy==1.26.4
 pillow==11.0.0
 opencv-python-headless==4.10.0.84
-# TensorFlow is intentionally NOT pinned here — the API runs a deterministic
-# stub when no model checkpoint is present, and adding TF (~500 MB) blows the
-# image size on small DO instances. To train, install ml/requirements-train.txt
-# which adds tensorflow on top of this file.
+# TensorFlow for runtime inference. Lazy-imported in services/inference.py
+# only if MODEL_PATH points to an existing checkpoint; otherwise the SHA-256
+# stub is used and TF is never loaded into memory.
+# CPU-only build (no nvidia-* wheels) keeps the image at ~600 MB instead of 2 GB.
+tensorflow-cpu==2.20.0
 httpx==0.28.1
 python-dotenv==1.0.1
 loguru==0.7.3
