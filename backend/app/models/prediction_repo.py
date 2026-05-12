@@ -22,16 +22,22 @@ class PredictionRepository:
     async def insert(
         self,
         user_id: str,
-        scores: Dict[str, float],
-        top_label: str,
-        confidence: float,
+        emotion: Optional[Dict[str, float]],
+        indicators: Dict[str, float],
+        top_emotion: Optional[str],
+        emotion_confidence: Optional[float],
+        top_indicator: str,
+        indicator_confidence: float,
         face_detected: bool,
     ) -> Dict[str, Any]:
         doc = {
             "user_id": user_id,
-            "scores": scores,
-            "top_label": top_label,
-            "confidence": confidence,
+            "emotion": emotion,
+            "indicators": indicators,
+            "top_emotion": top_emotion,
+            "emotion_confidence": emotion_confidence,
+            "top_indicator": top_indicator,
+            "indicator_confidence": indicator_confidence,
             "face_detected": face_detected,
             "created_at": datetime.now(timezone.utc),
         }

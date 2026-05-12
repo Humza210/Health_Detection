@@ -47,15 +47,25 @@ async def test_register_login_predict_history_flow(client):
     r = await client.post("/api/v1/predict", files=files, headers=headers)
     assert r.status_code == 201, r.text
     pred = r.json()
-    assert set(pred["scores"]) == {"depression", "anxiety", "neutral"}
-    assert pred["top_label"] in pred["scores"]
+    # 7-class emotion view
+    assert pred["emotion"] is not None
+    assert set(pred["emotion"]) == {
+        "angry", "disgust", "fear", "happy", "neutral", "sad", "surprise",
+    }
+    assert pred["top_emotion"] in pred["emotion"]
+    # 3-class derived indicators
+    assert set(pred["indicators"]) == {"depression", "anxiety", "neutral"}
+    assert pred["top_indicator"] in pred["indicators"]
+    assert 0.0 <= pred["indicator_confidence"] <= 1.0
 
     # history
     r = await client.get("/api/v1/history", headers=headers)
     assert r.status_code == 200
     body = r.json()
     assert body["total"] == 1
-    assert body["items"][0]["id"] == pred["id"]
+    item = body["items"][0]
+    assert item["id"] == pred["id"]
+    assert set(item["indicators"]) == {"depression", "anxiety", "neutral"}
 
 
 @pytest.mark.asyncio
