@@ -9,6 +9,7 @@ from ..schemas.prediction import (
     IndicatorScores,
     PredictionResponse,
 )
+from ..services.descriptions import describe
 from ..services.inference import predict_from_bytes
 from ..utils.algorithms import SlidingWindowRateLimiter
 from ..utils.security import get_current_user_id
@@ -48,6 +49,7 @@ async def predict(
     emotion_confidence = float(emotion[top_emotion]) if (emotion and top_emotion) else None
     top_indicator = max(indicators, key=indicators.get)
     indicator_confidence = float(indicators[top_indicator])
+    description = describe(emotion, indicators, result.face_detected)
 
     repo = PredictionRepository()
     saved = await repo.insert(
@@ -58,6 +60,7 @@ async def predict(
         emotion_confidence=emotion_confidence,
         top_indicator=top_indicator,
         indicator_confidence=indicator_confidence,
+        description=description,
         face_detected=result.face_detected,
     )
 
@@ -69,6 +72,7 @@ async def predict(
         indicators=IndicatorScores(**indicators),
         top_indicator=top_indicator,
         indicator_confidence=indicator_confidence,
+        description=description,
         face_detected=result.face_detected,
         created_at=saved.get("created_at", datetime.now(timezone.utc)),
     )

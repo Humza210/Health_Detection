@@ -50,6 +50,16 @@ function IndicatorsPanel({ indicators, topIndicator, confidence }) {
   );
 }
 
+function DescriptionCard({ text }) {
+  if (!text) return null;
+  return (
+    <section className="description-card" aria-label="Result summary">
+      <p className="description-label">In plain words</p>
+      <p className="description-text">{text}</p>
+    </section>
+  );
+}
+
 export default function ResultDisplay({ result }) {
   if (!result) return null;
   const {
@@ -59,6 +69,7 @@ export default function ResultDisplay({ result }) {
     indicators,
     top_indicator,
     indicator_confidence,
+    description,
     face_detected,
   } = result;
 
@@ -69,6 +80,8 @@ export default function ResultDisplay({ result }) {
           No face was detected — results may be unreliable. Try a clearer, well-lit, front-facing photo.
         </p>
       )}
+
+      <DescriptionCard text={description} />
 
       <EmotionPanel
         emotion={emotion}

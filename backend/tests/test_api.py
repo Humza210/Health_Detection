@@ -57,6 +57,9 @@ async def test_register_login_predict_history_flow(client):
     assert set(pred["indicators"]) == {"depression", "anxiety", "neutral"}
     assert pred["top_indicator"] in pred["indicators"]
     assert 0.0 <= pred["indicator_confidence"] <= 1.0
+    # natural-language description
+    assert isinstance(pred["description"], str)
+    assert len(pred["description"]) > 0
 
     # history
     r = await client.get("/api/v1/history", headers=headers)

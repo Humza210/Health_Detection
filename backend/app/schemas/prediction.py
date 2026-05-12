@@ -32,6 +32,8 @@ class PredictionResponse(BaseModel):
     indicators: IndicatorScores
     top_indicator: str
     indicator_confidence: float
+    # Friendly 2–3 sentence natural-language summary of the result
+    description: str
     face_detected: bool
     disclaimer: str = (
         "Emotion analysis is experimental and the wellbeing indicators are "
@@ -49,6 +51,7 @@ class PredictionRecord(BaseModel):
     top_emotion: Optional[str] = None
     top_indicator: str
     indicator_confidence: float
+    description: Optional[str] = None
     created_at: datetime
 
 
