@@ -31,6 +31,10 @@ coverage/
 *.tflite
 backend/ml/checkpoints/
 backend/ml/data/
+# allow the production model weights (committed, ~25 MB)
+!backend/ml/checkpoints/
+!backend/ml/checkpoints/mental_health_cnn.keras
+!backend/ml/checkpoints/.gitkeep
 
 # C++ build
 backend/cpp_modules/build/
