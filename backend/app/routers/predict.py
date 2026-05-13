@@ -16,8 +16,9 @@ from ..utils.security import get_current_user_id
 
 router = APIRouter(prefix="/predict", tags=["predict"])
 
-# 20 predictions per minute per user — enough for live webcam, prevents abuse.
-_limiter = SlidingWindowRateLimiter(limit=20, window_sec=60.0)
+# 60 predictions per minute per user — enough headroom for a 2-second
+# webcam sample rate (= 30 req/min) plus the user's own manual prompts.
+_limiter = SlidingWindowRateLimiter(limit=60, window_sec=60.0)
 
 
 @router.post("", response_model=PredictionResponse, status_code=status.HTTP_201_CREATED)

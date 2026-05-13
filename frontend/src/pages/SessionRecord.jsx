@@ -42,6 +42,14 @@ export default function SessionRecord() {
   const audioRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
   const audioStreamRef = useRef(null);
+  // Set true the moment End is clicked. captureOne checks this and
+  // refuses to append a frame if the response lands AFTER the session
+  // ended — without it, in-flight /predict calls keep streaming new
+  // entries into the timeline after the user thinks recording stopped,
+  // which feels like a "lag" and also miscounts frames.
+  const endedRef = useRef(false);
+  // Mirror of `recording` for synchronous reads inside async callbacks.
+  const recordingRef = useRef(false);
 
   const [label, setLabel] = useState('');
   const [notes, setNotes] = useState('');
@@ -76,11 +84,16 @@ export default function SessionRecord() {
 
   const captureOne = useCallback(async (sessionStart) => {
     if (!webcamRef.current) return;
+    if (endedRef.current || !recordingRef.current) return;
     const dataUrl = webcamRef.current.getScreenshot();
     if (!dataUrl) return;
     try {
       const blob = await dataUrlToBlob(dataUrl);
       const pred = await api.predict(blob);
+      // Drop the response if the session ended while this call was in
+      // flight. Otherwise frames keep appending after the user clicked
+      // End, which looks like a "lag" in the UI.
+      if (endedRef.current) return;
       const ts = Date.now() - sessionStart;
       setFrames((prev) => [
         ...prev,
@@ -94,8 +107,14 @@ export default function SessionRecord() {
           face_detected: pred.face_detected,
         },
       ]);
+      // Successful capture → any old error banner is stale, clear it.
+      setError((cur) => (cur ? null : cur));
     } catch (e) {
+      // Surface to UI instead of swallowing in console.warn. The most
+      // common cause in production is a 429 from the rate limiter or a
+      // 5xx during a backend cold start.
       console.warn('frame capture failed:', e.message);
+      setError(`Last frame failed: ${e.message}`);
     }
   }, []);
 
@@ -157,6 +176,8 @@ export default function SessionRecord() {
     setError(null);
     setFrames([]);
     setStartedAt(Date.now());
+    endedRef.current = false;
+    recordingRef.current = true;
 
     // Try audio if enabled, but DON'T block the whole session on audio
     // failure — fall back to video-only and warn. The most common failure
@@ -177,14 +198,35 @@ export default function SessionRecord() {
   }
 
   async function handleEnd() {
+    // Step 1 — STOP CAPTURING IMMEDIATELY.
+    //   The interval is cleared and the refs flip so in-flight predicts
+    //   that resolve after this point are dropped on the floor (see
+    //   captureOne's endedRef checks). The user sees instant feedback:
+    //   the button switches to "Ending session…" and stops growing the
+    //   frame count from late responses.
+    endedRef.current = true;
+    recordingRef.current = false;
     setRecording(false);
-    if (intervalRef.current) clearInterval(intervalRef.current);
-    const audioBlob = await stopAudioCapture();
-    if (frames.length === 0) {
-      setError('No frames captured — try recording for a few seconds first.');
-      return;
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
     }
     setSaving(true);
+    setError(null);
+
+    // Step 2 — wrap up audio. stopAudioCapture is fast (resolves on the
+    // MediaRecorder onstop callback) but we await it so the blob is final.
+    const audioBlob = await stopAudioCapture();
+
+    // Snapshot frames at end time. captureOne is gated by endedRef so
+    // nothing new should land after this point.
+    const finalFrames = frames;
+    if (finalFrames.length === 0) {
+      setError('No frames captured — try recording for a few more seconds.');
+      setSaving(false);
+      return;
+    }
+
     try {
       const ended = new Date();
       const payload = {
@@ -194,7 +236,7 @@ export default function SessionRecord() {
         consent,
         started_at: new Date(startedAt).toISOString(),
         ended_at: ended.toISOString(),
-        frames,
+        frames: finalFrames,
       };
       const saved = await api.createSession(payload);
       // upload audio (if any). Best-effort: navigate to detail even if STT fails;
@@ -299,7 +341,11 @@ export default function SessionRecord() {
           <p>Audio: <strong>{audioEnabled ? 'recording' : 'off'}</strong></p>
           {recording ? (
             <button type="button" className="danger-btn" onClick={handleEnd} disabled={saving}>
-              {saving ? 'Saving…' : 'End session'}
+              End session
+            </button>
+          ) : saving ? (
+            <button type="button" className="danger-btn" disabled>
+              Ending session…
             </button>
           ) : (
             <button type="button" onClick={handleStart} disabled={startDisabled}>
