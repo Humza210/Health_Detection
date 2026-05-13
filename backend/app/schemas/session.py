@@ -43,6 +43,24 @@ class TranscriptSegmentOut(BaseModel):
     text: str
 
 
+class RiskHitOut(BaseModel):
+    phrase: str
+    category: str
+    severity: int = Field(ge=0, le=4)
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+    context: str
+
+
+class RiskScanOut(BaseModel):
+    """C-SSRS-aligned risk-language scan over the transcript. Populated
+    automatically when a transcript is created/updated."""
+    hits: List[RiskHitOut] = Field(default_factory=list)
+    by_category: Dict[str, int] = Field(default_factory=dict)
+    overall_severity: int = Field(ge=0, le=4, default=0)
+    overall_label: str = "none"
+
+
 class SessionTranscript(BaseModel):
     """Time-aligned STT output for a session — server-stored, PHI."""
     language: str
@@ -50,6 +68,7 @@ class SessionTranscript(BaseModel):
     model: str
     segments: List[TranscriptSegmentOut]
     transcribed_at: datetime
+    risk: Optional[RiskScanOut] = None
 
 
 class SessionSummary(BaseModel):

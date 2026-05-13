@@ -307,3 +307,53 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .transcript-segment { display: grid; grid-template-columns: 56px 1fr; gap: 12px; padding: 4px 0; }
 .transcript-time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 11px; padding-top: 2px; }
 .transcript-text { color: var(--fg); }
+
+/* Risk-language panel */
+.risk-panel {
+  background: var(--panel);
+  border: 1px solid #1f2748;
+  border-radius: 12px;
+  padding: 16px 18px;
+  margin: 16px 0;
+}
+.risk-empty p { margin: 4px 0 0; }
+.risk-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.risk-header h3 { margin: 0; }
+.risk-sev {
+  display: inline-block; padding: 3px 8px; border-radius: 999px;
+  font-size: 11px; font-weight: 700; letter-spacing: 0.04em;
+  text-transform: uppercase; line-height: 1;
+}
+.risk-sev.none { background: #1f2748; color: var(--muted); }
+.risk-sev.base { background: #1b3a5b; color: #9fd0ff; }
+.risk-sev.passive { background: #4a3a1b; color: #ffd28a; }
+.risk-sev.active { background: #5b2424; color: #ffb0b0; }
+.risk-sev.imminent { background: #ff3d3d; color: #fff; }
+.risk-banner {
+  border-radius: 8px; padding: 10px 12px; margin: 8px 0 12px;
+  border: 1px solid #2a345c; background: #0f1530;
+}
+.risk-banner strong { display: block; margin-bottom: 4px; font-size: 13px; }
+.risk-banner p { margin: 0; font-size: 13px; color: var(--muted); }
+.risk-banner-imminent { border-color: #ff3d3d; background: #2b0f0f; }
+.risk-banner-imminent strong { color: #ffd5d5; }
+.risk-banner-active { border-color: #a33; background: #1f0f0f; }
+.risk-banner-active strong { color: #ffd0d0; }
+.risk-banner-passive { border-color: #8a6020; }
+.risk-banner-passive strong { color: #ffd28a; }
+.risk-categories {
+  list-style: none; padding: 0; margin: 0 0 10px;
+  display: flex; flex-wrap: wrap; gap: 6px;
+}
+.risk-categories li {
+  display: inline-flex; gap: 6px; align-items: center;
+  background: #0f1530; border: 1px solid #1f2748;
+  padding: 3px 8px; border-radius: 999px; font-size: 12px;
+}
+.risk-cat-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.risk-hit-list { list-style: none; padding: 0; margin: 0; }
+.risk-hit-list li { padding: 8px 0; border-top: 1px solid #1f2748; }
+.risk-hit-list li:first-child { border-top: none; }
+.risk-hit-row { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; flex-wrap: wrap; }
+.risk-phrase { color: var(--fg); font-size: 12px; }
+.risk-context { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }

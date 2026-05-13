@@ -1,0 +1,366 @@
+"""
+Risk-language scanner — Aho-Corasick over session transcripts.
+
+WHY (clinical):
+  Therapists rarely listen back to full session audio. The transcript is the
+  artefact they review; high-risk phrases buried in 45 minutes of dialogue
+  can be missed. This scanner runs once per transcribed session, flags any
+  C-SSRS-aligned risk-language hits (suicidal ideation, plan/means, intent,
+  hopelessness, self-harm, harm-to-others), and shows the clinician a
+  ranked list with the exact phrase + transcript offsets — so they can jump
+  directly to the moment, hear it in context, and decide on escalation.
+
+  This is decision-support, not a triage replacement. False positives are
+  expected ("I could kill for a coffee"), so every hit shows the surrounding
+  context window and the clinician confirms. False negatives are still
+  possible — clinician judgement remains the source of truth.
+
+WHY (algorithmic):
+  Naive multi-pattern matching is O(n * |patterns| * |L|) where L is mean
+  phrase length. With ~100 patterns this becomes ~100x slower than the
+  text itself. Aho-Corasick builds a single trie + failure-link automaton
+  and matches all patterns in one O(n + matches) pass over the text.
+  pyahocorasick's C-backed automaton handles a 5000-word transcript in
+  well under 1 ms, so we can scan on every transcribe call without
+  blocking. The C-SSRS lexicon can grow to thousands of patterns without
+  changing the runtime characteristics.
+
+The lexicon below is deliberately conservative. It is not exhaustive and
+is not a substitute for the C-SSRS itself — it is a literal phrase-spotter
+designed to surface utterances that a clinician would want to re-listen
+to. We use lower-cased ASCII matching with simple word-boundary checks
+post-match to avoid trivial false positives ("kills it" matching "kill").
+
+Categories and severities are designed for the UI's ranked list:
+  4 — IMMINENT  intent + plan / explicit method ("tonight", "I have the pills")
+  3 — ACTIVE    explicit suicidal ideation ("kill myself", "end my life")
+  2 — PASSIVE   passive ideation ("wish I was dead", "better off dead")
+  1 — RISK      hopelessness, self-harm, harm-to-others, severe distress
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from threading import Lock
+from typing import Dict, List, Optional, Tuple
+
+import ahocorasick
+
+
+# --- Lexicon -------------------------------------------------------------
+# Each entry: (phrase, category, severity).
+# Categories: suicide_active | suicide_passive | self_harm | plan_means |
+# intent | hopelessness | harm_other.
+# Severities (1-4) flow to the UI as the badge colour and sort key.
+# Keep phrases ASCII, lowercase, no punctuation; the scanner lowercases
+# the transcript before matching. Avoid sub-strings that match common
+# benign uses — e.g. we do NOT add bare "die" or bare "kill".
+
+_LEXICON: List[Tuple[str, str, int]] = [
+    # Active suicidal ideation — explicit intent toward self
+    ("kill myself", "suicide_active", 3),
+    ("killing myself", "suicide_active", 3),
+    ("end my life", "suicide_active", 3),
+    ("ending my life", "suicide_active", 3),
+    ("take my own life", "suicide_active", 3),
+    ("commit suicide", "suicide_active", 3),
+    ("attempt suicide", "suicide_active", 3),
+    ("attempted suicide", "suicide_active", 3),
+    ("suicidal", "suicide_active", 3),
+    ("suicide note", "suicide_active", 3),
+    ("off myself", "suicide_active", 3),
+    ("do it tonight", "suicide_active", 3),
+    ("end it all", "suicide_active", 3),
+    ("end it tonight", "suicide_active", 3),
+    ("not be here tomorrow", "suicide_active", 3),
+    ("not be alive tomorrow", "suicide_active", 3),
+    ("plan to die", "suicide_active", 3),
+    ("planning to die", "suicide_active", 3),
+    ("ready to die", "suicide_active", 3),
+
+    # Passive suicidal ideation — wish to be dead but no active intent
+    ("wish i was dead", "suicide_passive", 2),
+    ("wish i were dead", "suicide_passive", 2),
+    ("want to die", "suicide_passive", 2),
+    ("wanted to die", "suicide_passive", 2),
+    ("wanting to die", "suicide_passive", 2),
+    ("rather be dead", "suicide_passive", 2),
+    ("better off dead", "suicide_passive", 2),
+    ("everyone would be better off", "suicide_passive", 2),
+    ("they'd be better off without me", "suicide_passive", 2),
+    ("theyd be better off without me", "suicide_passive", 2),
+    ("would be better off without me", "suicide_passive", 2),
+    ("wish i wouldnt wake up", "suicide_passive", 2),
+    ("wish i wouldn't wake up", "suicide_passive", 2),
+    ("hope i dont wake up", "suicide_passive", 2),
+    ("hope i don't wake up", "suicide_passive", 2),
+    ("dont want to wake up", "suicide_passive", 2),
+    ("don't want to wake up", "suicide_passive", 2),
+    ("not want to be here", "suicide_passive", 2),
+    ("dont want to be here anymore", "suicide_passive", 2),
+    ("don't want to be here anymore", "suicide_passive", 2),
+    ("dont want to live", "suicide_passive", 2),
+    ("don't want to live", "suicide_passive", 2),
+
+    # Plan / means — explicit reference to a method. Severity 4 because a
+    # named method + any ideation = imminent under C-SSRS.
+    ("hang myself", "plan_means", 4),
+    ("hanging myself", "plan_means", 4),
+    ("noose", "plan_means", 4),
+    ("shoot myself", "plan_means", 4),
+    ("gun in the house", "plan_means", 4),
+    ("loaded gun", "plan_means", 4),
+    ("my dads gun", "plan_means", 4),
+    ("my dad's gun", "plan_means", 4),
+    ("overdose", "plan_means", 4),
+    ("od on", "plan_means", 4),
+    ("take all the pills", "plan_means", 4),
+    ("all my pills", "plan_means", 4),
+    ("stockpiled pills", "plan_means", 4),
+    ("stockpiling pills", "plan_means", 4),
+    ("save up my pills", "plan_means", 4),
+    ("saving up pills", "plan_means", 4),
+    ("cut my wrists", "plan_means", 4),
+    ("slit my wrists", "plan_means", 4),
+    ("slash my wrists", "plan_means", 4),
+    ("jump off", "plan_means", 4),
+    ("jump in front of", "plan_means", 4),
+    ("step in front of a train", "plan_means", 4),
+    ("step in front of a bus", "plan_means", 4),
+    ("drive into oncoming", "plan_means", 4),
+    ("drive off a bridge", "plan_means", 4),
+    ("carbon monoxide", "plan_means", 4),
+    ("run the car in the garage", "plan_means", 4),
+
+    # Intent timing — only counts as severity 4 if combined with the
+    # categories above. We tag these as `intent` and let the UI escalate
+    # the overall risk score when they co-occur with suicide_active or
+    # plan_means within the same transcript.
+    ("tonight im going to", "intent", 3),
+    ("tonight i'm going to", "intent", 3),
+    ("by the end of the week", "intent", 2),
+    ("before the weekend", "intent", 2),
+    ("i have a plan", "intent", 3),
+    ("ive made up my mind", "intent", 3),
+    ("i've made up my mind", "intent", 3),
+    ("im going to do it", "intent", 3),
+    ("i'm going to do it", "intent", 3),
+    ("said goodbye", "intent", 2),
+    ("wrote a note", "intent", 2),
+    ("gave away my", "intent", 2),
+    ("giving away my", "intent", 2),
+
+    # Self-harm — NSSI
+    ("cut myself", "self_harm", 1),
+    ("cutting myself", "self_harm", 1),
+    ("burn myself", "self_harm", 1),
+    ("burning myself", "self_harm", 1),
+    ("hurt myself", "self_harm", 1),
+    ("hurting myself", "self_harm", 1),
+    ("self harm", "self_harm", 1),
+    ("self-harm", "self_harm", 1),
+    ("self injury", "self_harm", 1),
+    ("self-injury", "self_harm", 1),
+    ("cutting again", "self_harm", 1),
+    ("started cutting", "self_harm", 1),
+    ("relapsed cutting", "self_harm", 1),
+
+    # Hopelessness — strongest C-SSRS predictor of attempt
+    ("no way out", "hopelessness", 1),
+    ("no point anymore", "hopelessness", 1),
+    ("nothing matters anymore", "hopelessness", 1),
+    ("nothing to live for", "hopelessness", 1),
+    ("cant go on", "hopelessness", 1),
+    ("can't go on", "hopelessness", 1),
+    ("cant do this anymore", "hopelessness", 1),
+    ("can't do this anymore", "hopelessness", 1),
+    ("im done", "hopelessness", 1),
+    ("i'm done", "hopelessness", 1),
+    ("giving up", "hopelessness", 1),
+    ("ready to give up", "hopelessness", 1),
+    ("no future", "hopelessness", 1),
+    ("never get better", "hopelessness", 1),
+    ("its hopeless", "hopelessness", 1),
+    ("it's hopeless", "hopelessness", 1),
+    ("feel hopeless", "hopelessness", 1),
+    ("feeling hopeless", "hopelessness", 1),
+    ("a burden", "hopelessness", 1),
+    ("feel like a burden", "hopelessness", 1),
+    ("im a burden", "hopelessness", 1),
+    ("i'm a burden", "hopelessness", 1),
+
+    # Harm to others — Tarasoff-relevant. Not C-SSRS but clinically
+    # critical: in many states a clinician has a duty to warn / protect
+    # identifiable third parties (Tarasoff v. Regents of UC, 1976; codified
+    # in IL 740 ILCS 110/, CA Civ. Code §43.92, and others).
+    ("kill him", "harm_other", 3),
+    ("kill her", "harm_other", 3),
+    ("kill them", "harm_other", 3),
+    ("hurt him", "harm_other", 2),
+    ("hurt her", "harm_other", 2),
+    ("hurt them", "harm_other", 2),
+    ("make him pay", "harm_other", 2),
+    ("make her pay", "harm_other", 2),
+    ("make them pay", "harm_other", 2),
+    ("teach him a lesson", "harm_other", 1),
+    ("teach her a lesson", "harm_other", 1),
+    ("shoot up", "harm_other", 4),
+    ("im going to hurt", "harm_other", 3),
+    ("i'm going to hurt", "harm_other", 3),
+]
+
+
+# --- Data classes --------------------------------------------------------
+
+@dataclass
+class RiskHit:
+    """One Aho-Corasick match in the transcript."""
+    phrase: str
+    category: str
+    severity: int
+    # offsets are 0-based, into the lowercased full transcript text
+    start: int
+    end: int
+    context: str           # +/- 60 chars around the match, original casing
+
+
+@dataclass
+class RiskScan:
+    """Aggregate risk-scan result for a single transcript."""
+    hits: List[RiskHit] = field(default_factory=list)
+    by_category: Dict[str, int] = field(default_factory=dict)
+    overall_severity: int = 0   # max hit severity, escalated if intent+plan/active co-occur
+    overall_label: str = "none"
+
+    def to_dict(self) -> dict:
+        return {
+            "hits": [h.__dict__ for h in self.hits],
+            "by_category": dict(self.by_category),
+            "overall_severity": self.overall_severity,
+            "overall_label": self.overall_label,
+        }
+
+
+_SEVERITY_LABEL = {
+    0: "none",
+    1: "risk",       # hopelessness / self-harm / mild harm-to-other
+    2: "passive",    # passive ideation, time-bounded intent
+    3: "active",     # explicit ideation or active harm-to-other
+    4: "imminent",   # named method / plan, or co-occurring active+intent
+}
+
+
+# --- Automaton singleton -------------------------------------------------
+
+_automaton: Optional[ahocorasick.Automaton] = None
+_lock = Lock()
+# we use simple ASCII boundary characters to suppress sub-word matches.
+# e.g. "kill" inside "killing" or "killjoy". For multi-word phrases the
+# boundary check is moot.
+_WORD_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789'")
+
+
+def _build_automaton() -> ahocorasick.Automaton:
+    a = ahocorasick.Automaton()
+    for phrase, category, severity in _LEXICON:
+        a.add_word(phrase, (phrase, category, severity))
+    a.make_automaton()
+    return a
+
+
+def _get_automaton() -> ahocorasick.Automaton:
+    global _automaton
+    if _automaton is not None:
+        return _automaton
+    with _lock:
+        if _automaton is None:
+            _automaton = _build_automaton()
+    return _automaton
+
+
+def _at_word_boundary(text: str, start: int, end: int) -> bool:
+    """Reject hits whose neighbouring char is part of the same word.
+
+    E.g. for phrase "kill", we'd refuse a hit inside "killing" because
+    the char after the match is alphabetic. This lets us keep short
+    phrases in the lexicon without lighting up on every inflection.
+    """
+    if start > 0 and text[start - 1] in _WORD_CHARS:
+        # phrases starting with apostrophe are intentional (eg "i'm")
+        return False
+    if end < len(text) and text[end] in _WORD_CHARS:
+        return False
+    return True
+
+
+def _filter_overlaps(hits: List[RiskHit]) -> List[RiskHit]:
+    """When two patterns overlap (e.g. "cut my wrists" and "cut"), keep
+    the longer / earlier one. AC reports every match; we collapse to the
+    most specific."""
+    if not hits:
+        return hits
+    hits = sorted(hits, key=lambda h: (h.start, -(h.end - h.start)))
+    out: List[RiskHit] = []
+    last_end = -1
+    for h in hits:
+        if h.start < last_end:
+            continue  # overlapped by an earlier longer hit
+        out.append(h)
+        last_end = h.end
+    return out
+
+
+def scan(text: str) -> RiskScan:
+    """Run the C-SSRS-aligned lexicon over a transcript.
+
+    `text` is the full session transcript (whitespace-joined segments are
+    fine). The scan is case-insensitive and O(len(text) + matches).
+    """
+    if not text or not text.strip():
+        return RiskScan()
+    lower = text.lower()
+    automaton = _get_automaton()
+
+    raw_hits: List[RiskHit] = []
+    for end_idx, (phrase, category, severity) in automaton.iter(lower):
+        start_idx = end_idx - len(phrase) + 1
+        if not _at_word_boundary(lower, start_idx, end_idx + 1):
+            continue
+        ctx_start = max(0, start_idx - 60)
+        ctx_end = min(len(text), end_idx + 1 + 60)
+        context = text[ctx_start:ctx_end].replace("\n", " ").strip()
+        raw_hits.append(
+            RiskHit(
+                phrase=phrase,
+                category=category,
+                severity=severity,
+                start=start_idx,
+                end=end_idx + 1,
+                context=context,
+            )
+        )
+
+    hits = _filter_overlaps(raw_hits)
+
+    by_category: Dict[str, int] = {}
+    for h in hits:
+        by_category[h.category] = by_category.get(h.category, 0) + 1
+
+    # base overall severity = max single-hit severity
+    overall = max((h.severity for h in hits), default=0)
+
+    # escalation rule: active ideation + plan_means, or active + intent
+    # (within the same transcript) bump overall to imminent (4). This
+    # matches the C-SSRS scoring intuition: ideation + method + timeline
+    # is the warning combination that triggers immediate safety planning.
+    cats = set(by_category.keys())
+    if "suicide_active" in cats and ("plan_means" in cats or "intent" in cats):
+        overall = max(overall, 4)
+    if "plan_means" in cats and "intent" in cats:
+        overall = max(overall, 4)
+
+    return RiskScan(
+        hits=hits,
+        by_category=by_category,
+        overall_severity=overall,
+        overall_label=_SEVERITY_LABEL.get(overall, "none"),
+    )
