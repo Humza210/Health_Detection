@@ -116,6 +116,22 @@ def render_session_pdf(session: Mapping) -> bytes:
         story.append(Paragraph("Notes", h2))
         story.append(Paragraph(session["notes"].replace("\n", "<br/>"), body))
 
+    # Clinical note (SOAP). Prefer the therapist-edited final; fall back to
+    # the latest AI draft. Skip the section entirely if neither exists.
+    note_text = (session.get("note_final") or session.get("note_draft") or "").strip()
+    if note_text:
+        is_final = bool(session.get("note_final"))
+        heading = "Clinical note (SOAP)" if is_final else "Clinical note (SOAP) — AI draft, unsigned"
+        story.append(Paragraph(heading, h2))
+        for block in _render_soap(note_text, body):
+            story.append(block)
+        if not is_final:
+            story.append(Spacer(1, 4))
+            story.append(Paragraph(
+                "This note has not been reviewed or signed by the clinician.",
+                small,
+            ))
+
     story.append(Spacer(1, 14))
     story.append(Paragraph(
         "Experimental decision-support tool — facial-emotion observation only. "
@@ -130,3 +146,49 @@ def render_session_pdf(session: Mapping) -> bytes:
 
     doc.build(story)
     return buf.getvalue()
+
+
+_SOAP_HEADINGS = {"subjective", "objective", "assessment", "plan"}
+
+
+def _render_soap(text: str, body_style):
+    """Yield reportlab Flowables for the SOAP note.
+
+    Lines that exactly match one of the four section names are rendered as
+    bold sub-headings; everything else flows as normal body paragraphs with
+    blank lines preserved.
+    """
+    lines = text.splitlines()
+    current_block: list[str] = []
+    current_is_heading = False
+    out = []
+
+    def _flush():
+        if not current_block:
+            return
+        chunk = "<br/>".join(current_block).strip()
+        if not chunk:
+            return
+        if current_is_heading:
+            out.append(Paragraph(f"<b>{chunk}</b>", body_style))
+        else:
+            out.append(Paragraph(chunk, body_style))
+        out.append(Spacer(1, 2))
+
+    for raw in lines:
+        line = raw.strip()
+        if line.lower() in _SOAP_HEADINGS:
+            _flush()
+            current_block = [line]
+            current_is_heading = True
+            _flush()
+            current_block = []
+            current_is_heading = False
+            continue
+        if current_block and not line:
+            _flush()
+            current_block = []
+            continue
+        current_block.append(line)
+    _flush()
+    return out
