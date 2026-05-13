@@ -304,12 +304,26 @@ export default function SessionRecord() {
 
   return (
     <section className="session-record">
-      <h2>New session</h2>
-      <p className="muted-label">
-        Captures one webcam frame every 2 seconds and (optionally) records
-        audio for local Whisper transcription. Audio bytes are deleted on
-        the server immediately after STT; only the transcript is retained.
-      </p>
+      <div className="page-header">
+        <div>
+          <p className="breadcrumb">
+            <a href="/sessions" onClick={(e) => { e.preventDefault(); navigate('/sessions'); }}>Sessions</a>
+            <span className="sep">/</span>
+            <span>New</span>
+          </p>
+          <h2>New session</h2>
+          <p className="page-sub">
+            Webcam sampled every 2 seconds for affect; audio (if consented) is
+            captured continuously, transcribed locally, and discarded. Only the
+            transcript text is retained.
+          </p>
+        </div>
+        {recording && (
+          <span className="risk-sev active" aria-live="polite" style={{ alignSelf: 'flex-end' }}>
+            ● Recording · {elapsedSec}s
+          </span>
+        )}
+      </div>
 
       <ConsentGate
         consent={consent}
@@ -363,35 +377,36 @@ export default function SessionRecord() {
           className="webcam"
         />
         <div className="session-stats">
-          <p>Captured frames: <strong>{frames.length}</strong></p>
+          <h3>Live status</h3>
+          <p>Frames: <strong>{frames.length}</strong></p>
           <p>Elapsed: <strong>{elapsedSec}s</strong></p>
-          <p>Audio: <strong>{audioEnabled ? 'recording' : 'off'}</strong></p>
-          {recording ? (
-            <button type="button" className="danger-btn" onClick={handleEnd} disabled={saving}>
-              End session
-            </button>
-          ) : saving ? (
-            <button type="button" className="danger-btn" disabled>
-              Ending session…
-            </button>
-          ) : (
-            <button type="button" onClick={handleStart} disabled={startDisabled}>
-              Start session
-            </button>
-          )}
-          {/* Live, visible reason the Start button is greyed out. Single
-              biggest UX win — disabled buttons are otherwise mysterious. */}
+          <p>Audio: <strong>{audioEnabled ? (recording ? 'recording' : 'armed') : 'off'}</strong></p>
+          <div style={{ marginTop: 14 }}>
+            {recording ? (
+              <button type="button" className="danger-btn" onClick={handleEnd} disabled={saving} style={{ width: '100%' }}>
+                End session
+              </button>
+            ) : saving ? (
+              <button type="button" className="primary-btn" disabled style={{ width: '100%' }}>
+                Saving session…
+              </button>
+            ) : (
+              <button type="button" className="primary-btn" onClick={handleStart} disabled={startDisabled} style={{ width: '100%' }}>
+                Start session
+              </button>
+            )}
+          </div>
           {!recording && !saving && missing.length > 0 && (
-            <p className="muted-label" style={{ marginTop: 6 }}>
-              To enable: {missing.join(' · ')}.
+            <p className="fine-print" style={{ marginTop: 10 }}>
+              <strong style={{ color: 'var(--ink-2)' }}>To enable:</strong> {missing.join(' · ')}.
             </p>
           )}
-          {error && <p className="error">{error}</p>}
+          {error && <p className="error-message" role="alert" style={{ marginTop: 10 }}>{error}</p>}
         </div>
       </div>
 
       {frames.length > 0 && (
-        <div className="session-live-timeline">
+        <div className="timeline-wrap">
           <p className="muted-label">Live emotion timeline</p>
           <EmotionTimeline frames={frames} height={200} />
         </div>

@@ -43,17 +43,21 @@ export default function Clients() {
 
   return (
     <section className="clients-page">
-      <div className="clients-header">
-        <h2>Clients</h2>
-        <button type="button" onClick={() => setShowNew((v) => !v)}>
+      <div className="page-header">
+        <div>
+          <h2>Clients</h2>
+          <p className="page-sub">
+            Use pseudonyms only — never real names. Every client is private to your clinician account.
+          </p>
+        </div>
+        <button
+          type="button"
+          className={showNew ? 'secondary-btn' : 'primary-btn'}
+          onClick={() => setShowNew((v) => !v)}
+        >
           {showNew ? 'Cancel' : '+ Add client'}
         </button>
       </div>
-
-      <p className="muted-label">
-        Use pseudonyms only — never real names. Every client is private to your
-        clinician account.
-      </p>
 
       {showNew && (
         <form className="client-form" onSubmit={handleCreate}>
@@ -86,17 +90,23 @@ export default function Clients() {
               onChange={(e) => setTagsRaw(e.target.value)}
             />
           </label>
-          <button type="submit" disabled={saving}>
+          <button type="submit" className="primary-btn" disabled={saving}>
             {saving ? 'Saving…' : 'Create client'}
           </button>
-          {error && <p className="error">{error}</p>}
+          {error && <p className="error-message" role="alert">{error}</p>}
         </form>
       )}
 
       {loading ? (
-        <p>Loading…</p>
+        <div className="skeleton skeleton-row" style={{ height: 64 }} />
       ) : !items.length ? (
-        <p className="muted-label">No clients yet. Add one to start tracking sessions over time.</p>
+        <div className="empty-state">
+          <h3>No clients yet</h3>
+          <p>Add a pseudonymous client to start tracking sessions over time.</p>
+          <button className="primary-btn" type="button" onClick={() => setShowNew(true)} style={{ marginTop: 12 }}>
+            + Add your first client
+          </button>
+        </div>
       ) : (
         <table className="sessions-table">
           <thead>

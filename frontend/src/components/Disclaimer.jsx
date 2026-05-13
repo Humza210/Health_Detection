@@ -1,20 +1,26 @@
 import React, { useState } from 'react';
 
+const DISMISS_KEY = 'tessera.disclaimer_dismissed';
+
 export default function Disclaimer() {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(() => {
+    try { return localStorage.getItem(DISMISS_KEY) !== '1'; }
+    catch { return true; }
+  });
   if (!open) return null;
+  function dismiss() {
+    setOpen(false);
+    try { localStorage.setItem(DISMISS_KEY, '1'); } catch { /* ignore */ }
+  }
   return (
-    <div className="disclaimer" role="alert">
-      <strong>Clinical decision support · not a diagnostic tool.</strong>
+    <div className="disclaimer" role="status">
+      <strong>Decision support · not a diagnosis.</strong>
       <span>
-        AgileWorld surfaces visible facial affect to help clinicians review
-        sessions. It is <em>not</em> a medical device and does <em>not</em>
-        diagnose mental-health conditions. Use alongside, never instead of,
-        clinical judgement.
+        Tessera surfaces visible signals — affect, language, longitudinal trend —
+        to assist a clinician's review. It is not a medical device and does not
+        diagnose mental-health conditions.
       </span>
-      <button type="button" onClick={() => setOpen(false)} aria-label="dismiss">
-        ×
-      </button>
+      <button type="button" onClick={dismiss} aria-label="Dismiss disclaimer">×</button>
     </div>
   );
 }

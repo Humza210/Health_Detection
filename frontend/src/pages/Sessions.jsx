@@ -8,6 +8,24 @@ function fmtDuration(ms) {
   return `${m}m ${s % 60}s`;
 }
 
+function fmtDate(iso) {
+  const d = new Date(iso);
+  return d.toLocaleString(undefined, {
+    year: 'numeric', month: 'short', day: 'numeric',
+    hour: '2-digit', minute: '2-digit',
+  });
+}
+
+function SessionSkeleton() {
+  return (
+    <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+      {[0, 1, 2, 3].map((i) => (
+        <div key={i} className="skeleton skeleton-row" style={{ borderRadius: 0, margin: 0 }} />
+      ))}
+    </div>
+  );
+}
+
 export default function Sessions() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -22,27 +40,41 @@ export default function Sessions() {
     return () => { active = false; };
   }, []);
 
-  if (loading) return <p>Loading sessions…</p>;
-  if (error) return <p className="error">{error}</p>;
-
   return (
     <section className="sessions-page">
-      <div className="sessions-header">
-        <h2>Sessions</h2>
+      <div className="page-header">
+        <div>
+          <h2>Sessions</h2>
+          <p className="page-sub">Past therapy sessions with affect timeline, transcript, and clinical notes.</p>
+        </div>
         <Link className="primary-btn" to="/sessions/new">+ New session</Link>
       </div>
 
-      {!items.length ? (
-        <p className="muted-label">No sessions yet. Click "New session" to record your first.</p>
-      ) : (
+      {loading && <SessionSkeleton />}
+
+      {!loading && error && (
+        <div className="error-message" role="alert">{error}</div>
+      )}
+
+      {!loading && !error && items.length === 0 && (
+        <div className="empty-state">
+          <h3>No sessions yet</h3>
+          <p>Record your first telehealth session to see the emotion timeline, transcript, and risk-language scan here.</p>
+          <Link className="primary-btn" to="/sessions/new" style={{ marginTop: 12 }}>
+            Start your first session →
+          </Link>
+        </div>
+      )}
+
+      {!loading && !error && items.length > 0 && (
         <table className="sessions-table">
           <thead>
             <tr>
               <th>Label</th>
-              <th>Date</th>
+              <th>When</th>
               <th>Duration</th>
-              <th>Dominant emotion</th>
-              <th>Distress %</th>
+              <th>Dominant affect</th>
+              <th>Distress</th>
               <th>Transitions</th>
             </tr>
           </thead>
@@ -52,7 +84,7 @@ export default function Sessions() {
                 <td>
                   <Link to={`/sessions/${s.id}`}>{s.label}</Link>
                 </td>
-                <td>{new Date(s.started_at).toLocaleString()}</td>
+                <td>{fmtDate(s.started_at)}</td>
                 <td>{fmtDuration(s.summary.duration_ms)}</td>
                 <td>{s.summary.dominant_emotion || '—'}</td>
                 <td>{Math.round(s.summary.distress_pct * 100)}%</td>

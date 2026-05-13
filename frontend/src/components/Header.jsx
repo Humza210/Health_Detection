@@ -1,5 +1,5 @@
 import React from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { api, isAuthed } from '../api/client';
 
 export default function Header() {
@@ -7,22 +7,37 @@ export default function Header() {
   const authed = isAuthed();
   return (
     <header className="app-header">
-      <Link to="/" className="brand">AgileWorld</Link>
-      <nav>
-        <Link to="/clients">Clients</Link>
-        <Link to="/sessions">Sessions</Link>
-        <Link to="/detect">Quick check</Link>
-        <Link to="/about">About</Link>
+      <Link to="/" className="brand" aria-label="Tessera — home">
+        <span className="brand-dot" aria-hidden="true" />
+        Tessera
+      </Link>
+      <nav aria-label="Primary">
+        {authed && (
+          <>
+            <NavLink to="/clients" className={({ isActive }) => (isActive ? 'active' : undefined)}>
+              Clients
+            </NavLink>
+            <NavLink to="/sessions" className={({ isActive }) => (isActive ? 'active' : undefined)}>
+              Sessions
+            </NavLink>
+            <NavLink to="/detect" className={({ isActive }) => (isActive ? 'active' : undefined)}>
+              Quick check
+            </NavLink>
+          </>
+        )}
+        <NavLink to="/about" className={({ isActive }) => (isActive ? 'active' : undefined)}>
+          About
+        </NavLink>
         {authed ? (
           <button
             type="button"
-            className="link-btn"
+            className="ghost-btn"
             onClick={() => { api.logout(); navigate('/'); }}
           >
             Log out
           </button>
         ) : (
-          <Link to="/login">Log in</Link>
+          <Link to="/login" className="primary-btn">Sign in</Link>
         )}
       </nav>
     </header>

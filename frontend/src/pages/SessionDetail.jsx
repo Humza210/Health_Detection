@@ -56,8 +56,21 @@ export default function SessionDetail() {
     }
   }
 
-  if (loading) return <p>Loading…</p>;
-  if (error) return <p className="error">{error}</p>;
+  if (loading) {
+    return (
+      <section className="session-detail">
+        <p className="breadcrumb"><Link to="/sessions">Sessions</Link><span className="sep">/</span><span>Loading…</span></p>
+        <div className="skeleton skeleton-line" style={{ width: '50%', height: 36, marginTop: 12 }} />
+        <div className="skeleton skeleton-line" style={{ width: '30%', marginBottom: 24 }} />
+        <div className="stat-grid">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="skeleton skeleton-row" style={{ height: 90 }} />
+          ))}
+        </div>
+      </section>
+    );
+  }
+  if (error) return <div className="error-message" role="alert">{error}</div>;
   if (!session) return null;
 
   const s = session.summary;
@@ -67,27 +80,30 @@ export default function SessionDetail() {
     <section className="session-detail">
       <div className="session-detail-header">
         <div>
-          <h2>{session.label}</h2>
-          <p className="muted-label">
+          <p className="breadcrumb">
+            <Link to="/sessions">Sessions</Link>
+            <span className="sep">/</span>
+            <span>{session.label}</span>
+          </p>
+          <h2 style={{ marginBottom: 4 }}>{session.label}</h2>
+          <p className="muted-label" style={{ textTransform: 'none', letterSpacing: 0, fontSize: 13, color: 'var(--muted)' }}>
             {new Date(session.started_at).toLocaleString()} · {fmtDuration(s.duration_ms)}
           </p>
         </div>
         <div className="session-actions">
-          <Link to="/sessions" className="link-btn">← Back to sessions</Link>
           <a
-            className="primary-btn"
+            className="secondary-btn"
             href={api.sessionPdfUrl(id)}
             onClick={(e) => {
-              // Add auth header via fetch instead of letting browser do a plain GET
               e.preventDefault();
-              const token = localStorage.getItem('agileworld.token');
+              const token = localStorage.getItem('tessera.token') || localStorage.getItem('agileworld.token');
               fetch(api.sessionPdfUrl(id), { headers: { Authorization: `Bearer ${token}` } })
                 .then((r) => r.blob())
                 .then((blob) => {
                   const url = URL.createObjectURL(blob);
                   const a = document.createElement('a');
                   a.href = url;
-                  a.download = `agileworld-${session.label || 'session'}.pdf`;
+                  a.download = `tessera-${session.label || 'session'}.pdf`;
                   document.body.appendChild(a);
                   a.click();
                   a.remove();
@@ -95,7 +111,7 @@ export default function SessionDetail() {
                 });
             }}
           >
-            ⬇ Download PDF
+            Download PDF
           </a>
           <button type="button" className="danger-btn" onClick={handleDelete} disabled={deleting}>
             {deleting ? 'Deleting…' : 'Delete'}
