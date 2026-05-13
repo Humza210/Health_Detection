@@ -55,7 +55,7 @@ export default function ConsentGate({
       {expanded && (
         <div className="consent-detail">
           <p>
-            AgileWorld processes facial-emotion data and (optionally) session
+            Tessera processes facial-emotion data and (optionally) session
             audio. Under HIPAA, US state two-party-consent recording laws
             (Illinois, California, Massachusetts, Maryland, Pennsylvania,
             Washington, and others), and Illinois BIPA (facial geometry),
@@ -65,7 +65,7 @@ export default function ConsentGate({
             in the patient's record.
           </p>
           <p className="fine-print">
-            AgileWorld is a research / decision-support tool. It is not a
+            Tessera is a research / decision-support tool. It is not a
             certified HIPAA-compliant platform yet — request a BAA before
             using with PHI in production.
           </p>

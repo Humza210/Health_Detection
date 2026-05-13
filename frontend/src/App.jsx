@@ -39,7 +39,7 @@ export default function App() {
       </main>
       <footer className="app-footer">
         <Link to="/about">About</Link>
-        <span>&copy; AgileWorld — research demo</span>
+        <span>&copy; Tessera — clinical decision support, not a medical device</span>
       </footer>
     </div>
   );

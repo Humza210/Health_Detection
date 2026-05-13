@@ -1,13 +1,22 @@
 const BASE = process.env.REACT_APP_API_BASE_URL || 'http://localhost:8000/api/v1';
-const TOKEN_KEY = 'agileworld.token';
+const TOKEN_KEY = 'tessera.token';
+const LEGACY_TOKEN_KEY = 'agileworld.token';
 
 export function getToken() {
-  return localStorage.getItem(TOKEN_KEY);
+  const t = localStorage.getItem(TOKEN_KEY);
+  if (t) return t;
+  // Migrate users who signed in under the old brand without forcing a re-login.
+  const legacy = localStorage.getItem(LEGACY_TOKEN_KEY);
+  if (legacy) {
+    localStorage.setItem(TOKEN_KEY, legacy);
+    localStorage.removeItem(LEGACY_TOKEN_KEY);
+  }
+  return legacy;
 }
 
 export function setToken(t) {
   if (t) localStorage.setItem(TOKEN_KEY, t);
-  else localStorage.removeItem(TOKEN_KEY);
+  else { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(LEGACY_TOKEN_KEY); }
 }
 
 export function isAuthed() {

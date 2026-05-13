@@ -81,7 +81,7 @@ export default function AssessmentPanel({ clientId }) {
       </div>
       <p className="muted-label">
         Self-reported PHQ-9 / GAD-7 totals. Enter the score the client reported;
-        AgileWorld stores and trends it alongside facial-emotion data.
+        Tessera stores and trends it alongside facial-emotion data.
       </p>
 
       {showForm && (

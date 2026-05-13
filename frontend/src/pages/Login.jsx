@@ -20,7 +20,7 @@ export default function Login() {
         await api.register(email, password, fullName);
       }
       await api.login(email, password);
-      navigate('/detect');
+      navigate('/sessions');
     } catch (err) {
       setError(err.message || 'Authentication failed');
     } finally {
@@ -28,36 +28,64 @@ export default function Login() {
     }
   }
 
+  const isRegister = mode === 'register';
   return (
     <section className="auth">
-      <h2>{mode === 'login' ? 'Log in' : 'Create account'}</h2>
+      <h2>{isRegister ? 'Create account' : 'Welcome back'}</h2>
+      <p className="auth-sub">
+        {isRegister
+          ? 'Tessera is invite-only beta. Use the email your clinic was onboarded with.'
+          : 'Sign in to continue to your sessions.'}
+      </p>
       <form onSubmit={submit}>
-        {mode === 'register' && (
+        {isRegister && (
           <label>
-            Name
-            <input value={fullName} onChange={(e) => setFullName(e.target.value)} />
+            Full name
+            <input
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              autoComplete="name"
+              placeholder="Dr. Jane Doe"
+            />
           </label>
         )}
         <label>
           Email
-          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input
+            type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoComplete="email"
+            placeholder="you@clinic.com"
+          />
         </label>
         <label>
           Password
-          <input type="password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} />
+          <input
+            type="password"
+            required
+            minLength={8}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete={isRegister ? 'new-password' : 'current-password'}
+            placeholder={isRegister ? 'At least 8 characters' : ''}
+          />
         </label>
-        {error && <p className="error">{error}</p>}
-        <button type="submit" disabled={busy}>
-          {busy ? '...' : mode === 'login' ? 'Log in' : 'Sign up'}
+        {error && <p className="error-message" role="alert">{error}</p>}
+        <button type="submit" className="primary-btn" disabled={busy}>
+          {busy ? 'Working…' : isRegister ? 'Create account' : 'Sign in'}
         </button>
       </form>
-      <button
-        type="button"
-        className="link-btn"
-        onClick={() => setMode(mode === 'login' ? 'register' : 'login')}
-      >
-        {mode === 'login' ? 'Need an account? Sign up' : 'Have an account? Log in'}
-      </button>
+      <p style={{ textAlign: 'center', marginTop: 16 }}>
+        <button
+          type="button"
+          className="link-btn"
+          onClick={() => { setError(null); setMode(isRegister ? 'login' : 'register'); }}
+        >
+          {isRegister ? 'Have an account? Sign in' : 'Need an account? Register'}
+        </button>
+      </p>
     </section>
   );
 }
