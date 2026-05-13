@@ -12,10 +12,14 @@ const EMOTION_META = {
 
 const ORDER = ['happy', 'neutral', 'surprise', 'sad', 'fear', 'angry', 'disgust'];
 
-function ConfidenceTag({ value }) {
+function ConfidenceTag({ topScore, runnerUp }) {
+  // Confidence is meaningfully a function of the margin between #1 and #2,
+  // not just #1 alone. A 45% top1 with a 32% runner-up is a confident
+  // prediction; a 45% top1 with a 38% runner-up is essentially a tie.
+  const margin = topScore - runnerUp;
   let label = 'low';
-  if (value >= 0.65) label = 'high';
-  else if (value >= 0.45) label = 'moderate';
+  if (margin >= 0.15 || topScore >= 0.6) label = 'high';
+  else if (margin >= 0.07 || topScore >= 0.45) label = 'moderate';
   return <span className={`conf-tag conf-${label}`}>{label} confidence</span>;
 }
 
@@ -28,6 +32,8 @@ export default function EmotionPanel({ emotion, topEmotion, confidence }) {
 
   const top = topEmotion || sorted[0];
   const topMeta = EMOTION_META[top] || { label: top, emoji: '', color: '#5da9ff' };
+  const topScore = emotion[top] ?? confidence ?? 0;
+  const runnerUp = sorted.length > 1 ? (emotion[sorted[1] === top ? sorted[2] : sorted[1]] ?? 0) : 0;
 
   return (
     <section className="emotion-panel" aria-label="Detected emotion">
@@ -42,7 +48,7 @@ export default function EmotionPanel({ emotion, topEmotion, confidence }) {
             <p className="confidence-line">
               {Math.round(confidence * 100)}%
               {' '}
-              <ConfidenceTag value={confidence} />
+              <ConfidenceTag topScore={topScore} runnerUp={runnerUp} />
             </p>
           )}
         </div>

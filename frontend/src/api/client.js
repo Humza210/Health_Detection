@@ -62,4 +62,10 @@ export const api = {
   updateClient: (id, payload) => request(`/clients/${id}`, { method: 'PATCH', body: payload }),
   deleteClient: (id) => request(`/clients/${id}`, { method: 'DELETE' }),
   clientTrend: (id) => request(`/clients/${id}/trend`),
+
+  listAssessments: (clientId) => request(`/assessments?client_id=${clientId}`),
+  createAssessment: (payload) => request('/assessments', { method: 'POST', body: payload }),
+  deleteAssessment: (id) => request(`/assessments/${id}`, { method: 'DELETE' }),
+
+  sessionPdfUrl: (id) => `${BASE}/sessions/${id}/pdf`,
 };

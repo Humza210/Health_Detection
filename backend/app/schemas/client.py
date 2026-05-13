@@ -44,9 +44,17 @@ class ClientTrendPoint(BaseModel):
     emotion_means: dict
 
 
+class AssessmentSeriesPoint(BaseModel):
+    measure: str
+    score: int
+    severity: str
+    administered_at: datetime
+
+
 class ClientTrendResponse(BaseModel):
     client_id: str
     points: List[ClientTrendPoint]
+    assessments: List[AssessmentSeriesPoint] = Field(default_factory=list)
     overall: dict = Field(
         default_factory=dict,
         description="emotion_means averaged across all sessions, plus session_count",

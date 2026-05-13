@@ -1,8 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from ..models.assessment_repo import AssessmentRepository
 from ..models.client_repo import ClientRepository
 from ..models.session_repo import SessionRepository
+from ..schemas.assessment import severity_band
 from ..schemas.client import (
+    AssessmentSeriesPoint,
     ClientCreate,
     ClientListResponse,
     ClientResponse,
@@ -133,8 +136,22 @@ async def client_trend(
         if n_with_means
         else {lbl: 0.0 for lbl in EMOTION_LABELS}
     )
+
+    # assessment series for the trend overlay
+    assessment_docs = await AssessmentRepository().list_for_client(user_id, client_id)
+    assessment_series = [
+        AssessmentSeriesPoint(
+            measure=d["measure"],
+            score=int(d["score"]),
+            severity=severity_band(d["measure"], int(d["score"])),
+            administered_at=d["administered_at"],
+        )
+        for d in assessment_docs
+    ]
+
     return ClientTrendResponse(
         client_id=client_id,
         points=points,
+        assessments=assessment_series,
         overall={"emotion_means": overall_means, "session_count": len(points)},
     )
