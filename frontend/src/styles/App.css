@@ -222,3 +222,24 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .session-form { grid-template-columns: 1fr 1fr 2fr; }
 @media (max-width: 720px) { .session-form { grid-template-columns: 1fr; } }
 .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; background: rgba(93, 169, 255, 0.15); color: var(--accent); font-size: 11px; margin-right: 4px; }
+
+/* Assessments */
+.assessment-panel { background: var(--panel); padding: 18px; border-radius: 10px; margin: 24px 0; }
+.assessment-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.assessment-header h3 { margin: 0; }
+.assessment-form { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; background: #0f1530; padding: 14px; border-radius: 8px; border: 1px solid #2a345c; margin: 12px 0; }
+.assessment-form label { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); }
+.assessment-form input, .assessment-form select {
+  margin-top: 4px; padding: 8px; border-radius: 6px;
+  border: 1px solid #2a345c; background: #0b1020; color: var(--fg);
+}
+.assessment-form .full-row { grid-column: 1 / -1; }
+@media (max-width: 720px) { .assessment-form { grid-template-columns: 1fr; } }
+
+.sev-tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; text-transform: capitalize; }
+.sev-minimal { background: rgba(76, 217, 100, 0.15); color: #4cd964; }
+.sev-mild { background: rgba(122, 217, 90, 0.18); color: #7ad95a; }
+.sev-moderate { background: rgba(255, 211, 78, 0.18); color: #ffd34e; }
+.sev-moderately-severe { background: rgba(255, 181, 71, 0.18); color: #ffb547; }
+.sev-severe { background: rgba(255, 107, 107, 0.18); color: #ff6b6b; }
+.sev-unknown { background: rgba(138, 147, 179, 0.18); color: var(--muted); }

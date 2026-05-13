@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import AssessmentPanel from '../components/AssessmentPanel';
 import ClientTrendChart from '../components/ClientTrendChart';
 import { api } from '../api/client';
 
@@ -78,7 +79,9 @@ export default function ClientDetail() {
       )}
 
       <h3>Distress trend across sessions</h3>
-      <ClientTrendChart points={trend?.points || []} />
+      <ClientTrendChart points={trend?.points || []} assessments={trend?.assessments || []} />
+
+      <AssessmentPanel clientId={id} />
 
       <h3 style={{ marginTop: 24 }}>Average emotion across all sessions</h3>
       <div className="emotion-means">

@@ -1,9 +1,11 @@
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import Response
 
 from ..models.client_repo import ClientRepository
 from ..models.session_repo import SessionRepository
+from ..services.pdf_report import render_session_pdf
 from ..schemas.session import (
     SessionCreate,
     SessionListItem,
@@ -134,3 +136,23 @@ async def delete_session(
     ok = await repo.delete(session_id, user_id)
     if not ok:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "session not found")
+
+
+@router.get("/{session_id}/pdf")
+async def session_pdf(
+    session_id: str,
+    user_id: str = Depends(get_current_user_id),
+) -> Response:
+    """Render the session report as a PDF download."""
+    repo = SessionRepository()
+    d = await repo.get(session_id, user_id)
+    if not d:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "session not found")
+    pdf_bytes = render_session_pdf(d)
+    safe_label = "".join(c for c in d.get("label", "session") if c.isalnum() or c in "._- ")
+    filename = f"agileworld-{safe_label or 'session'}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

@@ -71,6 +71,29 @@ export default function SessionDetail() {
         </div>
         <div className="session-actions">
           <Link to="/sessions" className="link-btn">← Back to sessions</Link>
+          <a
+            className="primary-btn"
+            href={api.sessionPdfUrl(id)}
+            onClick={(e) => {
+              // Add auth header via fetch instead of letting browser do a plain GET
+              e.preventDefault();
+              const token = localStorage.getItem('agileworld.token');
+              fetch(api.sessionPdfUrl(id), { headers: { Authorization: `Bearer ${token}` } })
+                .then((r) => r.blob())
+                .then((blob) => {
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `agileworld-${session.label || 'session'}.pdf`;
+                  document.body.appendChild(a);
+                  a.click();
+                  a.remove();
+                  URL.revokeObjectURL(url);
+                });
+            }}
+          >
+            ⬇ Download PDF
+          </a>
           <button type="button" className="danger-btn" onClick={handleDelete} disabled={deleting}>
             {deleting ? 'Deleting…' : 'Delete'}
           </button>

@@ -17,6 +17,7 @@ opencv-python-headless==4.10.0.84
 # CPU-only build (no nvidia-* wheels) keeps the image at ~600 MB instead of 2 GB.
 tensorflow-cpu==2.20.0
 httpx==0.28.1
+reportlab==4.2.5
 python-dotenv==1.0.1
 loguru==0.7.3
 
