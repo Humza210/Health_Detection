@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import Webcam from 'react-webcam';
 import EmotionTimeline from '../components/EmotionTimeline';
 import { api } from '../api/client';
@@ -20,16 +20,27 @@ function dataUrlToBlob(dataUrl) {
  */
 export default function SessionRecord() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const presetClientId = searchParams.get('client_id') || '';
+
   const webcamRef = useRef(null);
   const intervalRef = useRef(null);
 
   const [label, setLabel] = useState('');
   const [notes, setNotes] = useState('');
+  const [clients, setClients] = useState([]);
+  const [clientId, setClientId] = useState(presetClientId);
   const [recording, setRecording] = useState(false);
   const [frames, setFrames] = useState([]);
   const [startedAt, setStartedAt] = useState(null);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    api.listClients()
+      .then((d) => setClients(d.items || []))
+      .catch(() => { /* clients are optional */ });
+  }, []);
 
   const captureOne = useCallback(async (sessionStart) => {
     if (!webcamRef.current) return;
@@ -93,6 +104,7 @@ export default function SessionRecord() {
       const payload = {
         label,
         notes: notes || null,
+        client_id: clientId || null,
         started_at: new Date(startedAt).toISOString(),
         ended_at: ended.toISOString(),
         frames,
@@ -120,15 +132,28 @@ export default function SessionRecord() {
 
       <div className="session-form">
         <label>
+          Client
+          <select
+            value={clientId}
+            onChange={(e) => setClientId(e.target.value)}
+            disabled={recording || saving}
+          >
+            <option value="">— unlinked —</option>
+            {clients.map((c) => (
+              <option key={c.id} value={c.id}>{c.pseudonym}</option>
+            ))}
+          </select>
+        </label>
+        <label>
           Label
           <input
             value={label}
             onChange={(e) => setLabel(e.target.value)}
-            placeholder="Patient A — 2026-05-12"
+            placeholder="Session 1 · 2026-05-12"
             disabled={recording || saving}
           />
         </label>
-        <label>
+        <label className="full-row">
           Notes (optional)
           <textarea
             value={notes}

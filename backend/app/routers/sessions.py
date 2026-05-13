@@ -1,5 +1,8 @@
+from typing import Optional
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from ..models.client_repo import ClientRepository
 from ..models.session_repo import SessionRepository
 from ..schemas.session import (
     SessionCreate,
@@ -35,6 +38,12 @@ async def create_session(
     if duration_ms < 0:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "ended_at is before started_at")
 
+    # Verify the client (if any) belongs to this clinician — prevents cross-user references.
+    if payload.client_id:
+        existing = await ClientRepository().get(payload.client_id, user_id)
+        if not existing:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "client_id not found for this user")
+
     frames_as_dicts = [f.model_dump() for f in payload.frames]
     summary = summarise(frames_as_dicts, duration_ms=duration_ms)
 
@@ -43,6 +52,7 @@ async def create_session(
         user_id=user_id,
         label=payload.label,
         notes=payload.notes,
+        client_id=payload.client_id,
         started_at=payload.started_at,
         ended_at=payload.ended_at,
         frames=frames_as_dicts,
@@ -54,6 +64,7 @@ async def create_session(
         user_id=saved["user_id"],
         label=saved["label"],
         notes=saved.get("notes"),
+        client_id=saved.get("client_id"),
         started_at=saved["started_at"],
         ended_at=saved["ended_at"],
         frames=payload.frames,
@@ -67,14 +78,20 @@ async def list_sessions(
     user_id: str = Depends(get_current_user_id),
     limit: int = Query(50, ge=1, le=200),
     skip: int = Query(0, ge=0),
+    client_id: Optional[str] = Query(default=None, description="filter by client"),
 ) -> SessionListResponse:
     repo = SessionRepository()
-    docs = await repo.list_for_user(user_id, limit=limit, skip=skip)
-    total = await repo.count_for_user(user_id)
+    if client_id:
+        docs = await repo.list_for_client(user_id, client_id, limit=limit, skip=skip)
+        total = await repo.count_for_client(user_id, client_id)
+    else:
+        docs = await repo.list_for_user(user_id, limit=limit, skip=skip)
+        total = await repo.count_for_user(user_id)
     items = [
         SessionListItem(
             id=str(d["_id"]),
             label=d["label"],
+            client_id=d.get("client_id"),
             started_at=d["started_at"],
             ended_at=d["ended_at"],
             summary=SessionSummary(**d["summary"]),
@@ -99,6 +116,7 @@ async def get_session(
         user_id=d["user_id"],
         label=d["label"],
         notes=d.get("notes"),
+        client_id=d.get("client_id"),
         started_at=d["started_at"],
         ended_at=d["ended_at"],
         frames=d["frames"],

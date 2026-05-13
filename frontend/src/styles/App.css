@@ -196,3 +196,29 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .legend-item .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 
 .emotion-means { background: var(--panel); padding: 16px; border-radius: 10px; margin-bottom: 18px; }
+
+/* Hero */
+.hero-tagline { color: var(--muted); max-width: 640px; margin: 0 auto 24px; font-size: 18px; line-height: 1.5; }
+.emotion-pills { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 28px 0; }
+.pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid #1f2748; border-radius: 999px; font-size: 13px; color: var(--fg); }
+.pill-dot { width: 10px; height: 10px; border-radius: 50%; }
+.value-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 24px; }
+@media (max-width: 720px) { .value-grid { grid-template-columns: 1fr; } }
+.value-card { background: var(--panel); border: 1px solid #1f2748; padding: 18px; border-radius: 12px; }
+.value-card h3 { margin: 0 0 8px; font-size: 16px; color: var(--accent); }
+.value-card p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
+
+/* Clients */
+.clients-page .clients-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.client-form { background: var(--panel); padding: 16px; border-radius: 10px; display: grid; gap: 12px; margin-bottom: 18px; }
+.client-form label { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); }
+.client-form input, .client-form textarea, .session-form select {
+  margin-top: 4px; padding: 8px; border-radius: 6px;
+  border: 1px solid #2a345c; background: #0f1530; color: var(--fg);
+  font-family: inherit;
+}
+.session-form select { width: 100%; }
+.session-form .full-row { grid-column: 1 / -1; }
+.session-form { grid-template-columns: 1fr 1fr 2fr; }
+@media (max-width: 720px) { .session-form { grid-template-columns: 1fr; } }
+.tag { display: inline-block; padding: 2px 8px; border-radius: 999px; background: rgba(93, 169, 255, 0.15); color: var(--accent); font-size: 11px; margin-right: 4px; }

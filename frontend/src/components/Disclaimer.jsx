@@ -5,14 +5,15 @@ export default function Disclaimer() {
   if (!open) return null;
   return (
     <div className="disclaimer" role="alert">
-      <strong>Research demo — not a medical device.</strong>
+      <strong>Clinical decision support · not a diagnostic tool.</strong>
       <span>
-        This tool gives an experimental indicator based on facial appearance. It
-        is <em>not</em> a clinical diagnosis. If you need help, contact a
-        licensed mental-health professional.
+        AgileWorld surfaces visible facial affect to help clinicians review
+        sessions. It is <em>not</em> a medical device and does <em>not</em>
+        diagnose mental-health conditions. Use alongside, never instead of,
+        clinical judgement.
       </span>
       <button type="button" onClick={() => setOpen(false)} aria-label="dismiss">
-        x
+        ×
       </button>
     </div>
   );

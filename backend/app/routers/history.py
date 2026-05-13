@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query  # noqa: F401
 
 from ..models.prediction_repo import PredictionRepository
 from ..schemas.prediction import HistoryResponse, PredictionRecord

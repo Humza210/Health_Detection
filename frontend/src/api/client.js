@@ -49,8 +49,17 @@ export const api = {
     request(`/history?limit=${limit}&skip=${skip}`),
   createSession: (payload) =>
     request('/sessions', { method: 'POST', body: payload }),
-  listSessions: (limit = 50, skip = 0) =>
-    request(`/sessions?limit=${limit}&skip=${skip}`),
+  listSessions: (limit = 50, skip = 0, clientId = null) => {
+    const q = `limit=${limit}&skip=${skip}` + (clientId ? `&client_id=${clientId}` : '');
+    return request(`/sessions?${q}`);
+  },
   getSession: (id) => request(`/sessions/${id}`),
   deleteSession: (id) => request(`/sessions/${id}`, { method: 'DELETE' }),
+
+  listClients: () => request('/clients?limit=200'),
+  createClient: (payload) => request('/clients', { method: 'POST', body: payload }),
+  getClient: (id) => request(`/clients/${id}`),
+  updateClient: (id, payload) => request(`/clients/${id}`, { method: 'PATCH', body: payload }),
+  deleteClient: (id) => request(`/clients/${id}`, { method: 'DELETE' }),
+  clientTrend: (id) => request(`/clients/${id}/trend`),
 };
