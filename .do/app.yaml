@@ -20,7 +20,7 @@ services:
       branch: main
       deploy_on_push: true
     environment_slug: python
-    build_command: pip install --no-cache-dir -r requirements.txt
+    build_command: pip install --no-cache-dir -r requirements.txt && python scripts/download_yunet.py
     run_command: uvicorn app.main:app --host 0.0.0.0 --port 8080
     http_port: 8080
     instance_count: 1
