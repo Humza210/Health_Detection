@@ -70,6 +70,7 @@ export default function SessionRecord() {
   const [saving, setSaving] = useState(false);
 
   const [audioEnabled, setAudioEnabled] = useState(false);
+  const [transcriptionAvailable, setTranscriptionAvailable] = useState(true);
   const [consent, setConsent] = useState({
     recording_consent: false,
     audio_consent: false,
@@ -81,6 +82,14 @@ export default function SessionRecord() {
     api.listClients()
       .then((d) => setClients(d.items || []))
       .catch(() => { /* clients are optional */ });
+    api.sessionsConfig()
+      .then((cfg) => {
+        if (!cfg.transcription_enabled) {
+          setTranscriptionAvailable(false);
+          setAudioEnabled(false);
+        }
+      })
+      .catch(() => { /* default: assume transcription available */ });
   }, []);
 
   // Keep framesRef in sync with state so handleEnd's post-wait read sees
@@ -307,6 +316,7 @@ export default function SessionRecord() {
         onChange={setConsent}
         audioEnabled={audioEnabled}
         onAudioToggle={setAudioEnabled}
+        transcriptionAvailable={transcriptionAvailable}
       />
 
       <div className="session-form">

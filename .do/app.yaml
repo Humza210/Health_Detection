@@ -84,9 +84,12 @@ services:
       - key: NOTE_DRAFTER_MODEL
         scope: RUN_AND_BUILD_TIME
         value: claude-haiku-4-5
+      - key: ENABLE_TRANSCRIPTION
+        scope: RUN_AND_BUILD_TIME
+        value: "true"
       - key: WHISPER_MODEL
         scope: RUN_AND_BUILD_TIME
-        value: base
+        value: tiny
       - key: WHISPER_DEVICE
         scope: RUN_AND_BUILD_TIME
         value: cpu

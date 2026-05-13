@@ -79,4 +79,5 @@ export const api = {
   },
   deleteTranscript: (id) =>
     request(`/sessions/${id}/transcript`, { method: 'DELETE' }),
+  sessionsConfig: () => request('/sessions/config'),
 };

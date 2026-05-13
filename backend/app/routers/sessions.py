@@ -32,6 +32,21 @@ router = APIRouter(prefix="/sessions", tags=["sessions"])
 MAX_FRAMES_PER_SESSION = 1800   # 1 hr at 0.5 Hz — generous upper bound
 
 
+@router.get("/config")
+async def sessions_config() -> dict:
+    """Lightweight feature flags the frontend reads at page load.
+
+    Lets the SessionRecord page hide the audio toggle when transcription
+    is disabled at deploy-time (e.g. for memory-constrained instances).
+    """
+    settings = get_settings()
+    return {
+        "transcription_enabled": bool(settings.enable_transcription),
+        "whisper_model": settings.whisper_model,
+        "max_audio_seconds": settings.max_audio_seconds,
+    }
+
+
 @router.post("", response_model=SessionResponse, status_code=status.HTTP_201_CREATED)
 async def create_session(
     payload: SessionCreate,
@@ -223,6 +238,13 @@ async def transcribe_session(
       timings) is persisted to MongoDB.
     """
     settings = get_settings()
+    if not settings.enable_transcription:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "transcription is disabled on this deployment. "
+            "Set ENABLE_TRANSCRIPTION=true and bump the backend instance "
+            "to basic-s (2 GB RAM) or larger to enable it.",
+        )
 
     repo = SessionRepository()
     doc = await repo.get(session_id, user_id)
