@@ -84,6 +84,21 @@ services:
       - key: NOTE_DRAFTER_MODEL
         scope: RUN_AND_BUILD_TIME
         value: claude-haiku-4-5
+      - key: WHISPER_MODEL
+        scope: RUN_AND_BUILD_TIME
+        value: base
+      - key: WHISPER_DEVICE
+        scope: RUN_AND_BUILD_TIME
+        value: cpu
+      - key: WHISPER_COMPUTE_TYPE
+        scope: RUN_AND_BUILD_TIME
+        value: int8
+      - key: MAX_AUDIO_BYTES
+        scope: RUN_AND_BUILD_TIME
+        value: "104857600"
+      - key: MAX_AUDIO_SECONDS
+        scope: RUN_AND_BUILD_TIME
+        value: "5400"
 
 static_sites:
   - name: frontend

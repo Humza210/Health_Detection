@@ -72,4 +72,11 @@ export const api = {
     request(`/sessions/${id}/note-draft`, { method: 'POST' }),
   saveNoteFinal: (id, noteFinal) =>
     request(`/sessions/${id}/note`, { method: 'PATCH', body: { note_final: noteFinal } }),
+  transcribeSession: (id, audioBlob) => {
+    const form = new FormData();
+    form.append('audio', audioBlob, 'session.webm');
+    return request(`/sessions/${id}/transcribe`, { method: 'POST', body: form, isForm: true });
+  },
+  deleteTranscript: (id) =>
+    request(`/sessions/${id}/transcript`, { method: 'DELETE' }),
 };

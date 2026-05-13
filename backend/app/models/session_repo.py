@@ -32,6 +32,7 @@ class SessionRepository:
         ended_at: datetime,
         frames: List[Dict[str, Any]],
         summary: Dict[str, Any],
+        consent: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         doc = {
             "user_id": user_id,
@@ -42,11 +43,43 @@ class SessionRepository:
             "ended_at": ended_at,
             "frames": frames,
             "summary": summary,
+            "consent": consent,
             "created_at": datetime.now(timezone.utc),
         }
         result = await self.col.insert_one(doc)
         doc["_id"] = result.inserted_id
         return doc
+
+    async def set_transcript(
+        self,
+        session_id: str,
+        user_id: str,
+        transcript: Dict[str, Any],
+    ) -> Optional[Dict[str, Any]]:
+        try:
+            oid = ObjectId(session_id)
+        except Exception:  # noqa: BLE001
+            return None
+        await self.col.update_one(
+            {"_id": oid, "user_id": user_id},
+            {"$set": {"transcript": transcript}},
+        )
+        return await self.col.find_one({"_id": oid, "user_id": user_id})
+
+    async def delete_transcript(
+        self,
+        session_id: str,
+        user_id: str,
+    ) -> Optional[Dict[str, Any]]:
+        try:
+            oid = ObjectId(session_id)
+        except Exception:  # noqa: BLE001
+            return None
+        await self.col.update_one(
+            {"_id": oid, "user_id": user_id},
+            {"$unset": {"transcript": ""}},
+        )
+        return await self.col.find_one({"_id": oid, "user_id": user_id})
 
     async def list_for_client(
         self, user_id: str, client_id: str, limit: int = 200, skip: int = 0,

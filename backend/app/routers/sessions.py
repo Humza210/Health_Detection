@@ -6,16 +6,25 @@ from fastapi.responses import Response
 from ..models.client_repo import ClientRepository
 from ..models.session_repo import SessionRepository
 from ..services.pdf_report import render_session_pdf
+from datetime import datetime, timezone
+
+from fastapi import UploadFile, File
+
+from ..config import get_settings
 from ..schemas.session import (
     NoteUpdate,
+    SessionConsent,
     SessionCreate,
     SessionListItem,
     SessionListResponse,
     SessionResponse,
     SessionSummary,
+    SessionTranscript,
+    TranscriptSegmentOut,
 )
 from ..services.note_drafter import NoteDrafterError, generate_note_draft
 from ..services.session_aggregator import summarise
+from ..services.transcriber import TranscriberError, transcribe_audio
 from ..utils.security import get_current_user_id
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
@@ -51,6 +60,10 @@ async def create_session(
     frames_as_dicts = [f.model_dump() for f in payload.frames]
     summary = summarise(frames_as_dicts, duration_ms=duration_ms)
 
+    consent_dict = payload.consent.model_dump() if payload.consent else None
+    if consent_dict:
+        consent_dict["attested_at"] = datetime.now(timezone.utc)
+
     repo = SessionRepository()
     saved = await repo.create(
         user_id=user_id,
@@ -61,24 +74,10 @@ async def create_session(
         ended_at=payload.ended_at,
         frames=frames_as_dicts,
         summary=summary,
+        consent=consent_dict,
     )
 
-    return SessionResponse(
-        id=str(saved["_id"]),
-        user_id=saved["user_id"],
-        label=saved["label"],
-        notes=saved.get("notes"),
-        client_id=saved.get("client_id"),
-        started_at=saved["started_at"],
-        ended_at=saved["ended_at"],
-        frames=payload.frames,
-        summary=SessionSummary(**saved["summary"]),
-        note_draft=saved.get("note_draft"),
-        note_final=saved.get("note_final"),
-        note_draft_at=saved.get("note_draft_at"),
-        note_final_at=saved.get("note_final_at"),
-        created_at=saved["created_at"],
-    )
+    return _to_response(saved)
 
 
 @router.get("", response_model=SessionListResponse)
@@ -103,6 +102,7 @@ async def list_sessions(
             started_at=d["started_at"],
             ended_at=d["ended_at"],
             summary=SessionSummary(**d["summary"]),
+            has_transcript=bool(d.get("transcript")),
             created_at=d["created_at"],
         )
         for d in docs
@@ -123,12 +123,25 @@ async def get_session(
 
 
 def _to_response(d: dict) -> SessionResponse:
+    consent_raw = d.get("consent")
+    consent = None
+    if consent_raw:
+        # strip the audit-only `attested_at` field — Pydantic SessionConsent
+        # doesn't know about it
+        consent = SessionConsent(**{
+            k: v for k, v in consent_raw.items()
+            if k in {"recording_consent", "audio_consent",
+                     "clinician_attestation", "jurisdiction"}
+        })
+    transcript_raw = d.get("transcript")
+    transcript = SessionTranscript(**transcript_raw) if transcript_raw else None
     return SessionResponse(
         id=str(d["_id"]),
         user_id=d["user_id"],
         label=d["label"],
         notes=d.get("notes"),
         client_id=d.get("client_id"),
+        consent=consent,
         started_at=d["started_at"],
         ended_at=d["ended_at"],
         frames=d.get("frames", []),
@@ -137,6 +150,7 @@ def _to_response(d: dict) -> SessionResponse:
         note_final=d.get("note_final"),
         note_draft_at=d.get("note_draft_at"),
         note_final_at=d.get("note_final_at"),
+        transcript=transcript,
         created_at=d["created_at"],
     )
 
@@ -188,6 +202,97 @@ async def update_note_final(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "session not found")
     updated = await repo.set_note(session_id, user_id, note_final=payload.note_final)
     return _to_response(updated)
+
+
+@router.post("/{session_id}/transcribe", response_model=SessionResponse)
+async def transcribe_session(
+    session_id: str,
+    audio: UploadFile = File(...),
+    user_id: str = Depends(get_current_user_id),
+) -> SessionResponse:
+    """Upload session audio, run local Whisper STT, store the transcript.
+
+    Compliance-gated:
+    * The session must have audio_consent + recording_consent attested at
+      session creation. Without those, we refuse to transcribe — audio
+      capture in two-party-consent jurisdictions (IL, CA, MA, MD, etc.)
+      without explicit patient consent is a criminal offence in IL
+      (720 ILCS 5/14-2). We do not relax this server-side.
+    * Raw audio bytes are read once, passed to the transcriber, and never
+      written to long-term storage. Only the transcript (text + segment
+      timings) is persisted to MongoDB.
+    """
+    settings = get_settings()
+
+    repo = SessionRepository()
+    doc = await repo.get(session_id, user_id)
+    if not doc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "session not found")
+
+    consent = doc.get("consent") or {}
+    if not consent.get("audio_consent") or not consent.get("recording_consent"):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "audio transcription requires patient consent for both recording "
+            "and audio capture (see SessionConsent) — refuse to transcribe.",
+        )
+
+    if audio.content_type not in {
+        "audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg",
+        "audio/wav", "audio/x-wav", "audio/flac",
+    }:
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "unsupported audio type")
+
+    raw = await audio.read()
+    if not raw:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "empty audio upload")
+    if len(raw) > settings.max_audio_bytes:
+        raise HTTPException(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            f"audio too large (max {settings.max_audio_bytes // (1024 * 1024)} MB)",
+        )
+
+    try:
+        result = transcribe_audio(raw)
+    except TranscriberError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+
+    if result.duration_sec > settings.max_audio_seconds:
+        raise HTTPException(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            f"audio longer than {settings.max_audio_seconds // 60} min — refused",
+        )
+
+    transcript_dict = {
+        "language": result.language,
+        "duration_sec": result.duration_sec,
+        "model": result.model,
+        "segments": [
+            {"start": s.start, "end": s.end, "text": s.text}
+            for s in result.segments
+        ],
+        "transcribed_at": datetime.now(timezone.utc),
+    }
+    saved = await repo.set_transcript(session_id, user_id, transcript_dict)
+    return _to_response(saved)
+
+
+@router.delete("/{session_id}/transcript", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_session_transcript(
+    session_id: str,
+    user_id: str = Depends(get_current_user_id),
+) -> None:
+    """Right-to-erasure: remove the stored transcript from the session.
+
+    The clinician (or, by clinician's action on behalf of the patient)
+    can purge a transcript without deleting the rest of the session
+    record (frames, summary, notes remain).
+    """
+    repo = SessionRepository()
+    doc = await repo.get(session_id, user_id)
+    if not doc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "session not found")
+    await repo.delete_transcript(session_id, user_id)
 
 
 @router.get("/{session_id}/pdf")

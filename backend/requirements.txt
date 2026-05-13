@@ -19,6 +19,11 @@ tensorflow-cpu==2.20.0
 httpx==0.28.1
 reportlab==4.2.5
 anthropic==0.69.0
+# Local speech-to-text. Drop-in replacement for openai-whisper, ~4x faster
+# on CPU, smaller memory footprint. Models download from HuggingFace on
+# first use and cache to ~/.cache/huggingface (or HF_HOME). Default model
+# is configured via WHISPER_MODEL — `base` (~150 MB) is a good CPU pick.
+faster-whisper==1.0.3
 python-dotenv==1.0.1
 loguru==0.7.3
 

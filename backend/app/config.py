@@ -37,6 +37,20 @@ class Settings(BaseSettings):
     # drafts at ~10x the cost.
     note_drafter_model: str = "claude-haiku-4-5"
 
+    # Local Whisper transcription (faster-whisper / CTranslate2).
+    # Models: tiny | base | small | medium | large-v3 (decreasing speed,
+    # increasing accuracy). `base` is the right pick for CPU inference on
+    # basic-xs droplets (~150 MB, ~2 min for a 10-min session).
+    whisper_model: str = "base"
+    whisper_device: str = "cpu"           # "cpu" | "cuda" | "auto"
+    whisper_compute_type: str = "int8"    # "int8" | "float16" | "float32"
+    # Hard cap on audio size accepted by the transcribe endpoint. 60 min
+    # of WebM/Opus at 32 kbps ≈ 14 MB; we leave generous headroom.
+    max_audio_bytes: int = 100 * 1024 * 1024  # 100 MB
+    # Maximum session audio length (seconds) — refuse longer to bound
+    # transcription cost. 90 min covers any realistic therapy session.
+    max_audio_seconds: int = 90 * 60
+
     @field_validator("allowed_origins")
     @classmethod
     def _strip(cls, v: str) -> str:

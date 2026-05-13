@@ -15,6 +15,43 @@ class SessionFrame(BaseModel):
     face_detected: bool
 
 
+class SessionConsent(BaseModel):
+    """Per-session recording-consent attestation.
+
+    Compliance:
+    * `recording_consent` — patient agreed to webcam capture (BIPA, HIPAA-aligned)
+    * `audio_consent` — patient agreed to audio recording (state two-party laws
+      including IL 720 ILCS 5/14-2, CA Penal Code §632, MA, PA, MD, etc.)
+    * `clinician_attestation` — clinician attests responsibility for obtaining
+      informed consent under HIPAA + state law in the patient's jurisdiction
+
+    The clinician records this once per session; the system refuses to start
+    audio capture without at least the recording + audio consent flags.
+    """
+    recording_consent: bool = False
+    audio_consent: bool = False
+    clinician_attestation: bool = False
+    jurisdiction: Optional[str] = Field(
+        default=None, max_length=80,
+        description="e.g. 'US-IL', 'US-CA' — recorded for audit",
+    )
+
+
+class TranscriptSegmentOut(BaseModel):
+    start: float = Field(ge=0.0)
+    end: float = Field(ge=0.0)
+    text: str
+
+
+class SessionTranscript(BaseModel):
+    """Time-aligned STT output for a session — server-stored, PHI."""
+    language: str
+    duration_sec: float
+    model: str
+    segments: List[TranscriptSegmentOut]
+    transcribed_at: datetime
+
+
 class SessionSummary(BaseModel):
     """Aggregate stats — computed server-side at session end."""
     duration_ms: int
@@ -35,6 +72,7 @@ class SessionCreate(BaseModel):
                        description="e.g. 'Patient A — 2026-05-12'")
     notes: Optional[str] = Field(default=None, max_length=2000)
     client_id: Optional[str] = Field(default=None, description="optional Client (patient) reference")
+    consent: Optional[SessionConsent] = None
     started_at: datetime
     ended_at: datetime
     frames: List[SessionFrame]
@@ -46,6 +84,7 @@ class SessionResponse(BaseModel):
     label: str
     notes: Optional[str] = None
     client_id: Optional[str] = None
+    consent: Optional[SessionConsent] = None
     started_at: datetime
     ended_at: datetime
     frames: List[SessionFrame]
@@ -54,6 +93,7 @@ class SessionResponse(BaseModel):
     note_final: Optional[str] = None
     note_draft_at: Optional[datetime] = None
     note_final_at: Optional[datetime] = None
+    transcript: Optional[SessionTranscript] = None
     created_at: datetime
 
 
@@ -70,6 +110,7 @@ class SessionListItem(BaseModel):
     started_at: datetime
     ended_at: datetime
     summary: SessionSummary
+    has_transcript: bool = False
     created_at: datetime
 
 
