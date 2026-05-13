@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import EmotionTimeline from '../components/EmotionTimeline';
+import NoteDraftPanel from '../components/NoteDraftPanel';
 import { api } from '../api/client';
 
 const EMOTION_EMOJI = {
@@ -134,6 +135,8 @@ export default function SessionDetail() {
           hint={`${Math.round(s.face_detected_pct * 100)}% with face detected`}
         />
       </div>
+
+      <NoteDraftPanel session={session} onSessionUpdated={setSession} />
 
       <h3>Emotion timeline</h3>
       <EmotionTimeline frames={session.frames} height={260} />

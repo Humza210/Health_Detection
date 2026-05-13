@@ -243,3 +243,22 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .sev-moderately-severe { background: rgba(255, 181, 71, 0.18); color: #ffb547; }
 .sev-severe { background: rgba(255, 107, 107, 0.18); color: #ff6b6b; }
 .sev-unknown { background: rgba(138, 147, 179, 0.18); color: var(--muted); }
+
+/* Clinical note draft */
+.note-panel {
+  background: linear-gradient(135deg, rgba(93,169,255,0.06), rgba(184,137,255,0.06));
+  border: 1px solid rgba(93,169,255,0.20);
+  padding: 18px;
+  border-radius: 12px;
+  margin: 24px 0;
+}
+.note-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.note-header h3 { margin: 0; }
+.note-actions { display: flex; gap: 8px; }
+.note-textarea {
+  width: 100%; min-height: 280px; resize: vertical;
+  padding: 12px; border-radius: 8px;
+  border: 1px solid #2a345c; background: #0f1530; color: var(--fg);
+  font-family: 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; line-height: 1.55;
+}
+.info { color: var(--accent); font-size: 13px; margin: 8px 0 0; }

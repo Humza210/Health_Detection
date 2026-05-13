@@ -50,7 +50,16 @@ class SessionResponse(BaseModel):
     ended_at: datetime
     frames: List[SessionFrame]
     summary: SessionSummary
+    note_draft: Optional[str] = None
+    note_final: Optional[str] = None
+    note_draft_at: Optional[datetime] = None
+    note_final_at: Optional[datetime] = None
     created_at: datetime
+
+
+class NoteUpdate(BaseModel):
+    """Body for PATCH /sessions/{id}/note — therapist saves their edits."""
+    note_final: str = Field(min_length=1, max_length=20_000)
 
 
 class SessionListItem(BaseModel):

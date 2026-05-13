@@ -77,6 +77,13 @@ services:
       - key: ALLOWED_ORIGINS
         scope: RUN_AND_BUILD_TIME
         value: ${APP_URL}
+      - key: ANTHROPIC_API_KEY
+        scope: RUN_TIME
+        type: SECRET
+        value: "REPLACE_ME"
+      - key: NOTE_DRAFTER_MODEL
+        scope: RUN_AND_BUILD_TIME
+        value: claude-haiku-4-5
 
 static_sites:
   - name: frontend

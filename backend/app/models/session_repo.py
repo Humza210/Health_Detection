@@ -95,3 +95,29 @@ class SessionRepository:
             return False
         result = await self.col.delete_one({"_id": oid, "user_id": user_id})
         return result.deleted_count == 1
+
+    async def set_note(
+        self,
+        session_id: str,
+        user_id: str,
+        *,
+        note_draft: Optional[str] = None,
+        note_final: Optional[str] = None,
+        note_draft_at: Optional[datetime] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Persist a clinical note (draft and/or final) on a session."""
+        try:
+            oid = ObjectId(session_id)
+        except Exception:  # noqa: BLE001
+            return None
+        update: Dict[str, Any] = {}
+        if note_draft is not None:
+            update["note_draft"] = note_draft
+            update["note_draft_at"] = note_draft_at or datetime.now(timezone.utc)
+        if note_final is not None:
+            update["note_final"] = note_final
+            update["note_final_at"] = datetime.now(timezone.utc)
+        if not update:
+            return await self.col.find_one({"_id": oid, "user_id": user_id})
+        await self.col.update_one({"_id": oid, "user_id": user_id}, {"$set": update})
+        return await self.col.find_one({"_id": oid, "user_id": user_id})
