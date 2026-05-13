@@ -38,12 +38,19 @@ class Settings(BaseSettings):
     note_drafter_model: str = "claude-haiku-4-5"
 
     # Local Whisper transcription (faster-whisper / CTranslate2).
-    # Models: tiny | base | small | medium | large-v3 (decreasing speed,
-    # increasing accuracy). `base` is the right pick for CPU inference on
-    # basic-xs droplets (~150 MB, ~2 min for a 10-min session).
-    whisper_model: str = "base"
+    # Default to `tiny` (~40 MB) — small enough to coexist with
+    # tensorflow-cpu on a basic-xs (1 GB RAM) droplet. Bump to `base`
+    # (~150 MB) or `small` (~250 MB) for better accuracy if your
+    # instance has 2 GB+ RAM.
+    whisper_model: str = "tiny"
     whisper_device: str = "cpu"           # "cpu" | "cuda" | "auto"
     whisper_compute_type: str = "int8"    # "int8" | "float16" | "float32"
+    # Master switch — set to false to refuse audio transcription entirely.
+    # The /transcribe endpoint returns a clean 503 with a clear message
+    # so the frontend can hide the audio toggle. Useful when running on
+    # a memory-constrained instance where Whisper risks OOM-killing the
+    # whole backend.
+    enable_transcription: bool = True
     # Hard cap on audio size accepted by the transcribe endpoint. 60 min
     # of WebM/Opus at 32 kbps ≈ 14 MB; we leave generous headroom.
     max_audio_bytes: int = 100 * 1024 * 1024  # 100 MB

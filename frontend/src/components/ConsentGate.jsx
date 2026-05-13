@@ -29,7 +29,10 @@ const JURISDICTIONS = [
   { value: 'OTHER', label: 'Outside the US' },
 ];
 
-export default function ConsentGate({ consent, onChange, audioEnabled, onAudioToggle }) {
+export default function ConsentGate({
+  consent, onChange, audioEnabled, onAudioToggle,
+  transcriptionAvailable = true,
+}) {
   const [expanded, setExpanded] = useState(false);
 
   function set(field, value) {
@@ -121,15 +124,22 @@ export default function ConsentGate({ consent, onChange, audioEnabled, onAudioTo
         </select>
       </label>
 
-      <label className="consent-row consent-toggle">
+      <label className={`consent-row consent-toggle${!transcriptionAvailable ? ' disabled' : ''}`}>
         <input
           type="checkbox"
-          checked={audioEnabled}
+          checked={audioEnabled && transcriptionAvailable}
+          disabled={!transcriptionAvailable}
           onChange={(e) => onAudioToggle(e.target.checked)}
         />
         <span>
           Record audio for transcription (Whisper, runs locally on the
           server — audio bytes are deleted immediately after STT).
+          {!transcriptionAvailable && (
+            <em className="muted-label" style={{ display: 'block', marginTop: 4 }}>
+              Transcription is disabled on this deployment (server-side
+              ENABLE_TRANSCRIPTION=false). Video-only sessions still work.
+            </em>
+          )}
         </span>
       </label>
     </section>
