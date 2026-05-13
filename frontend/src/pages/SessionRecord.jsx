@@ -63,11 +63,23 @@ export default function SessionRecord() {
   const [notes, setNotes] = useState('');
   const [clients, setClients] = useState([]);
   const [clientId, setClientId] = useState(presetClientId);
-  const [recording, setRecording] = useState(false);
+  // phase: 'idle' → 'recording' → 'review' → 'saving'
+  // - idle:      blank slate, can fill form + click Start
+  // - recording: capturing frames + audio
+  // - review:    recording stopped, frames captured, user explicitly clicks
+  //              Save (sends to /sessions) or Discard (back to idle)
+  // - saving:    Save was clicked, API calls in flight
+  const [phase, setPhase] = useState('idle');
   const [frames, setFrames] = useState([]);
   const [startedAt, setStartedAt] = useState(null);
+  const [endedAt, setEndedAt] = useState(null);
   const [error, setError] = useState(null);
-  const [saving, setSaving] = useState(false);
+  // Captured audio blob held in state across the review phase so handleSave
+  // (a separate user click) can upload it after the session record is created.
+  const [pendingAudio, setPendingAudio] = useState(null);
+  // Derived booleans for legacy reads below — keep the surface stable.
+  const recording = phase === 'recording';
+  const saving = phase === 'saving';
 
   const [audioEnabled, setAudioEnabled] = useState(false);
   const [transcriptionAvailable, setTranscriptionAvailable] = useState(true);
@@ -200,6 +212,8 @@ export default function SessionRecord() {
     setError(null);
     setFrames([]);
     setStartedAt(Date.now());
+    setEndedAt(null);
+    setPendingAudio(null);
     endedRef.current = false;
     recordingRef.current = true;
 
@@ -218,26 +232,33 @@ export default function SessionRecord() {
         // continue — do not return
       }
     }
-    setRecording(true);
+    setPhase('recording');
   }
 
+  /**
+   * Stop the recording — but DO NOT save automatically. Transition to
+   * the 'review' phase so the clinician can inspect what was captured,
+   * edit the label / notes if needed, then explicitly Save or Discard.
+   *
+   * Why explicit save: silently auto-saving + auto-redirecting (the old
+   * behaviour) meant a long Whisper transcription could keep the user
+   * on a stale "saving…" screen for 30+ seconds. Users who clicked back
+   * during that window lost the visible state and panicked. Real save
+   * action removes the ambiguity.
+   */
   async function handleEnd() {
-    // Step 1 — stop scheduling new captures + flip refs synchronously so
-    // captureOne refuses any new screenshots. We DO let already-dispatched
-    // predicts complete (their frames count toward the save).
     endedRef.current = true;
     recordingRef.current = false;
-    setRecording(false);
     if (intervalRef.current) {
       clearInterval(intervalRef.current);
       intervalRef.current = null;
     }
-    setSaving(true);
+    setPhase('review');
     setError(null);
+    setEndedAt(Date.now());
 
-    // Step 2 — wait for in-flight predicts to settle (or 8s timeout).
-    // Otherwise clicking End within ~1s of Start would lose the first
-    // few frames that haven't returned yet.
+    // Wait for in-flight predicts to settle (or 8s timeout) so any frames
+    // dispatched in the last ~2s still get counted toward the save.
     const inFlight = Array.from(inFlightRef.current);
     if (inFlight.length > 0) {
       await Promise.race([
@@ -246,40 +267,76 @@ export default function SessionRecord() {
       ]);
     }
 
-    // Step 3 — finalise audio.
+    // Stop audio + stash the blob; we'll upload it from handleSave.
     const audioBlob = await stopAudioCapture();
+    if (audioBlob) setPendingAudio(audioBlob);
+  }
 
-    // Step 4 — save. We allow zero-frame sessions: the clinician's notes
-    // and any audio transcript still have value, and refusing the save
-    // would silently throw away whatever was captured.
+  /**
+   * Persist the captured session. Called when the clinician clicks the
+   * explicit Save button in the review phase.
+   */
+  async function handleSave() {
+    if (!startedAt) {
+      setError('Nothing to save — start a session first.');
+      return;
+    }
+    if (!label.trim()) {
+      setError('Please add a session label before saving.');
+      return;
+    }
+    setPhase('saving');
+    setError(null);
+
     const finalFrames = framesRef.current;
     try {
-      const ended = new Date();
       const payload = {
-        label,
+        label: label.trim(),
         notes: notes || null,
         client_id: clientId || null,
         consent,
         started_at: new Date(startedAt).toISOString(),
-        ended_at: ended.toISOString(),
+        ended_at: new Date(endedAt || Date.now()).toISOString(),
         frames: finalFrames,
       };
       const saved = await api.createSession(payload);
-      // upload audio (if any). Best-effort: navigate to detail even if STT fails;
-      // user can re-run from the session detail page.
-      if (audioBlob) {
+      // Best-effort transcript upload. Failure here doesn't undo the save
+      // — the session detail page exposes a re-transcribe action.
+      if (pendingAudio) {
         try {
-          await api.transcribeSession(saved.id, audioBlob);
+          await api.transcribeSession(saved.id, pendingAudio);
         } catch (e) {
-          console.warn('transcription failed (will be available on session page):', e.message);
+          console.warn('transcription failed (retry from session page):', e.message);
         }
       }
+      // Clear pending state before navigating so the beforeunload guard
+      // doesn't fire on the SPA route change.
+      setPendingAudio(null);
       navigate(`/sessions/${saved.id}`);
     } catch (e) {
       setError(e.message || 'Failed to save session.');
-    } finally {
-      setSaving(false);
+      // Drop back to review so the user can retry without losing frames.
+      setPhase('review');
     }
+  }
+
+  /**
+   * Throw away the captured session and reset to a fresh form. Confirmed
+   * before destruction because re-running a long session is annoying.
+   */
+  function handleDiscard() {
+    const frameCount = framesRef.current.length;
+    if (frameCount > 0 && !window.confirm(
+      `Discard ${frameCount} captured frame${frameCount === 1 ? '' : 's'}? `
+      + `This cannot be undone.`,
+    )) return;
+    setFrames([]);
+    framesRef.current = [];
+    setStartedAt(null);
+    setEndedAt(null);
+    setPendingAudio(null);
+    setError(null);
+    setPhase('idle');
   }
 
   // Tick once a second while recording so the elapsed counter actually moves
@@ -292,12 +349,30 @@ export default function SessionRecord() {
     return () => clearInterval(t);
   }, [recording]);
 
+  // Browser-level guard: warn the user before tab close / refresh / back
+  // navigation if they have unsaved captured frames. Without this, hitting
+  // Back during the review phase silently throws away the session — which
+  // is exactly the bug the explicit Save action is designed to prevent.
+  const hasUnsaved = (phase === 'recording' || phase === 'review') && frames.length > 0;
+  useEffect(() => {
+    if (!hasUnsaved) return undefined;
+    const handler = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [hasUnsaved]);
+
   // tick is referenced so React re-renders the elapsed counter each second
   // while recording. Value itself is unused.
   void tick;
-  const elapsedSec = startedAt && recording
-    ? Math.floor((Date.now() - startedAt) / 1000)
-    : (startedAt && frames.length > 0 ? Math.floor((frames[frames.length - 1].timestamp_ms) / 1000) : 0);
+  let elapsedSec = 0;
+  if (startedAt) {
+    if (recording) elapsedSec = Math.floor((Date.now() - startedAt) / 1000);
+    else if (endedAt) elapsedSec = Math.floor((endedAt - startedAt) / 1000);
+    else if (frames.length > 0) elapsedSec = Math.floor(frames[frames.length - 1].timestamp_ms / 1000);
+  }
 
   const missing = missingPrereqs(consent, audioEnabled, label);
   const startDisabled = recording || saving || missing.length > 0;
@@ -318,9 +393,14 @@ export default function SessionRecord() {
             transcript text is retained.
           </p>
         </div>
-        {recording && (
+        {phase === 'recording' && (
           <span className="risk-sev active" aria-live="polite" style={{ alignSelf: 'flex-end' }}>
             ● Recording · {elapsedSec}s
+          </span>
+        )}
+        {phase === 'review' && (
+          <span className="risk-sev passive" aria-live="polite" style={{ alignSelf: 'flex-end' }}>
+            Captured · {frames.length} frame{frames.length === 1 ? '' : 's'} · awaiting save
           </span>
         )}
       </div>
@@ -377,30 +457,53 @@ export default function SessionRecord() {
           className="webcam"
         />
         <div className="session-stats">
-          <h3>Live status</h3>
+          <h3>{phase === 'review' ? 'Session captured' : 'Live status'}</h3>
           <p>Frames: <strong>{frames.length}</strong></p>
-          <p>Elapsed: <strong>{elapsedSec}s</strong></p>
-          <p>Audio: <strong>{audioEnabled ? (recording ? 'recording' : 'armed') : 'off'}</strong></p>
-          <div style={{ marginTop: 14 }}>
-            {recording ? (
-              <button type="button" className="danger-btn" onClick={handleEnd} disabled={saving} style={{ width: '100%' }}>
+          <p>Duration: <strong>{elapsedSec}s</strong></p>
+          <p>Audio: <strong>{
+            phase === 'review'
+              ? (pendingAudio ? 'captured, ready to upload' : (audioEnabled ? 'none captured' : 'off'))
+              : audioEnabled ? (recording ? 'recording' : 'armed') : 'off'
+          }</strong></p>
+          <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {phase === 'idle' && (
+              <>
+                <button type="button" className="primary-btn" onClick={handleStart} disabled={startDisabled} style={{ width: '100%' }}>
+                  Start session
+                </button>
+                {missing.length > 0 && (
+                  <p className="fine-print" style={{ margin: 0 }}>
+                    <strong style={{ color: 'var(--ink-2)' }}>To enable:</strong> {missing.join(' · ')}.
+                  </p>
+                )}
+              </>
+            )}
+            {phase === 'recording' && (
+              <button type="button" className="danger-btn" onClick={handleEnd} style={{ width: '100%' }}>
                 End session
               </button>
-            ) : saving ? (
+            )}
+            {phase === 'review' && (
+              <>
+                <button type="button" className="primary-btn" onClick={handleSave} disabled={!label.trim()} style={{ width: '100%' }}>
+                  Save session
+                </button>
+                <button type="button" className="danger-btn" onClick={handleDiscard} style={{ width: '100%' }}>
+                  Discard
+                </button>
+                {!label.trim() && (
+                  <p className="fine-print" style={{ margin: 0 }}>
+                    <strong style={{ color: 'var(--ink-2)' }}>To save:</strong> add a session label above.
+                  </p>
+                )}
+              </>
+            )}
+            {phase === 'saving' && (
               <button type="button" className="primary-btn" disabled style={{ width: '100%' }}>
                 Saving session…
               </button>
-            ) : (
-              <button type="button" className="primary-btn" onClick={handleStart} disabled={startDisabled} style={{ width: '100%' }}>
-                Start session
-              </button>
             )}
           </div>
-          {!recording && !saving && missing.length > 0 && (
-            <p className="fine-print" style={{ marginTop: 10 }}>
-              <strong style={{ color: 'var(--ink-2)' }}>To enable:</strong> {missing.join(' · ')}.
-            </p>
-          )}
           {error && <p className="error-message" role="alert" style={{ marginTop: 10 }}>{error}</p>}
         </div>
       </div>
