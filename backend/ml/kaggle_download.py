@@ -22,7 +22,10 @@ from pathlib import Path
 DATASETS = {
     "fer2013": "msambare/fer2013",
     "face-expression": "jonathanoheix/face-expression-recognition-dataset",
-    "emotion-detection": "ananthu017/emotion-detection-fer",
+    # RAF-DB — much better demographic diversity than FER-2013 (more
+    # ethnicities, includes facial hair). Folder layout uses numeric
+    # labels 1..7; prepare_dataset.py knows how to remap them.
+    "raf-db": "shuvoalok/raf-db-dataset",
 }
 
 

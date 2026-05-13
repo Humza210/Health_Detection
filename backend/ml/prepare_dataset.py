@@ -36,6 +36,7 @@ log = logging.getLogger("prepare")
 # Source folder name (lower-cased) → target FER-2013 class.
 # Includes a few common synonyms found across the Kaggle re-distributions.
 LABEL_MAP: Dict[str, str] = {
+    # word labels (FER-2013 and most Kaggle redistributions)
     "angry": "angry",
     "anger": "angry",
     "disgust": "disgust",
@@ -49,6 +50,15 @@ LABEL_MAP: Dict[str, str] = {
     "sadness": "sad",
     "surprise": "surprise",
     "surprised": "surprise",
+    # RAF-DB numeric labels — the dataset uses folder names 1..7 with
+    # this canonical mapping per the RAF-DB documentation.
+    "1": "surprise",
+    "2": "fear",
+    "3": "disgust",
+    "4": "happy",
+    "5": "sad",
+    "6": "angry",
+    "7": "neutral",
 }
 
 # Final canonical class list — what the model is trained on, in this order.
