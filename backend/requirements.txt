@@ -24,6 +24,13 @@ anthropic==0.69.0
 # first use and cache to ~/.cache/huggingface (or HF_HOME). Default model
 # is configured via WHISPER_MODEL — `base` (~150 MB) is a good CPU pick.
 faster-whisper==1.0.3
+
+# Local C++ image preprocessing kernel (resize + normalise) — pybind11
+# extension built from cpp_modules/. Optional at runtime: services/
+# preprocessor.py auto-falls-back to a NumPy implementation if the
+# extension isn't importable, so failed builds don't break the deploy.
+# Build deps (gcc/g++/python-dev) ship with the DO Python buildpack.
+./cpp_modules
 python-dotenv==1.0.1
 loguru==0.7.3
 
