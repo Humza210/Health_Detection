@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import Webcam from 'react-webcam';
+import ConsentGate from '../components/ConsentGate';
 import EmotionTimeline from '../components/EmotionTimeline';
 import { api } from '../api/client';
 
@@ -11,12 +12,23 @@ function dataUrlToBlob(dataUrl) {
   return fetch(dataUrl).then((r) => r.blob());
 }
 
+function consentReady(consent, audioEnabled) {
+  if (!consent.recording_consent) return false;
+  if (!consent.clinician_attestation) return false;
+  if (audioEnabled && !consent.audio_consent) return false;
+  return true;
+}
+
 /**
- * Telehealth session recorder.
+ * Telehealth session recorder with consent-gated audio capture.
  *
- * Captures a webcam snapshot every 2 seconds, runs it through /predict, and
- * accumulates a frames array. At "End session" we POST the whole session
- * (label + frames) to /sessions for server-side summary + persistence.
+ * Flow:
+ *   1. Clinician confirms consent (recording, audio-if-enabled, attestation).
+ *   2. Clinician clicks Start. Webcam frames sampled every 2s + Claude /predict.
+ *   3. If audio enabled, MediaRecorder captures a single audio track.
+ *   4. End session → POST /sessions with frames + consent block.
+ *   5. If audio was captured, upload to /sessions/{id}/transcribe.
+ *   6. Navigate to the session detail page.
  */
 export default function SessionRecord() {
   const navigate = useNavigate();
@@ -25,6 +37,9 @@ export default function SessionRecord() {
 
   const webcamRef = useRef(null);
   const intervalRef = useRef(null);
+  const audioRecorderRef = useRef(null);
+  const audioChunksRef = useRef([]);
+  const audioStreamRef = useRef(null);
 
   const [label, setLabel] = useState('');
   const [notes, setNotes] = useState('');
@@ -36,11 +51,26 @@ export default function SessionRecord() {
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
 
+  const [audioEnabled, setAudioEnabled] = useState(false);
+  const [consent, setConsent] = useState({
+    recording_consent: false,
+    audio_consent: false,
+    clinician_attestation: false,
+    jurisdiction: '',
+  });
+
   useEffect(() => {
     api.listClients()
       .then((d) => setClients(d.items || []))
       .catch(() => { /* clients are optional */ });
   }, []);
+
+  // turning audio off resets the audio-consent checkbox
+  useEffect(() => {
+    if (!audioEnabled) {
+      setConsent((c) => ({ ...c, audio_consent: false }));
+    }
+  }, [audioEnabled]);
 
   const captureOne = useCallback(async (sessionStart) => {
     if (!webcamRef.current) return;
@@ -63,7 +93,6 @@ export default function SessionRecord() {
         },
       ]);
     } catch (e) {
-      // don't abort the whole session — just log per-frame errors
       console.warn('frame capture failed:', e.message);
     }
   }, []);
@@ -80,20 +109,68 @@ export default function SessionRecord() {
     };
   }, [recording, startedAt, captureOne]);
 
-  function handleStart() {
+  async function startAudioCapture() {
+    if (!audioEnabled) return;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error('Audio recording is not supported in this browser.');
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    audioStreamRef.current = stream;
+    audioChunksRef.current = [];
+    const mr = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+    mr.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
+    };
+    mr.start();
+    audioRecorderRef.current = mr;
+  }
+
+  function stopAudioCapture() {
+    return new Promise((resolve) => {
+      const mr = audioRecorderRef.current;
+      if (!mr) {
+        resolve(null);
+        return;
+      }
+      mr.onstop = () => {
+        const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+        audioRecorderRef.current = null;
+        audioChunksRef.current = [];
+        if (audioStreamRef.current) {
+          audioStreamRef.current.getTracks().forEach((t) => t.stop());
+          audioStreamRef.current = null;
+        }
+        resolve(blob.size > 0 ? blob : null);
+      };
+      try { mr.stop(); } catch (_) { resolve(null); }
+    });
+  }
+
+  async function handleStart() {
     if (!label.trim()) {
       setError('Add a label first (e.g. patient pseudonym + date).');
+      return;
+    }
+    if (!consentReady(consent, audioEnabled)) {
+      setError('Confirm the consent boxes above before starting the session.');
       return;
     }
     setError(null);
     setFrames([]);
     setStartedAt(Date.now());
+    try {
+      await startAudioCapture();
+    } catch (e) {
+      setError(`Could not start audio capture: ${e.message}`);
+      return;
+    }
     setRecording(true);
   }
 
   async function handleEnd() {
     setRecording(false);
     if (intervalRef.current) clearInterval(intervalRef.current);
+    const audioBlob = await stopAudioCapture();
     if (frames.length === 0) {
       setError('No frames captured — try recording for a few seconds first.');
       return;
@@ -105,11 +182,21 @@ export default function SessionRecord() {
         label,
         notes: notes || null,
         client_id: clientId || null,
+        consent,
         started_at: new Date(startedAt).toISOString(),
         ended_at: ended.toISOString(),
         frames,
       };
       const saved = await api.createSession(payload);
+      // upload audio (if any). Best-effort: navigate to detail even if STT fails;
+      // user can re-run from the session detail page.
+      if (audioBlob) {
+        try {
+          await api.transcribeSession(saved.id, audioBlob);
+        } catch (e) {
+          console.warn('transcription failed (will be available on session page):', e.message);
+        }
+      }
       navigate(`/sessions/${saved.id}`);
     } catch (e) {
       setError(e.message || 'Failed to save session.');
@@ -122,13 +209,23 @@ export default function SessionRecord() {
     ? Math.floor((Date.now() - startedAt) / 1000)
     : (startedAt && frames.length > 0 ? Math.floor((frames[frames.length - 1].timestamp_ms) / 1000) : 0);
 
+  const startDisabled = recording || saving || !consentReady(consent, audioEnabled);
+
   return (
     <section className="session-record">
       <h2>New session</h2>
       <p className="muted-label">
-        Records a webcam frame every 2 seconds and analyses emotion live.
-        Stop the session to save it to your sessions list.
+        Captures one webcam frame every 2 seconds and (optionally) records
+        audio for local Whisper transcription. Audio bytes are deleted on
+        the server immediately after STT; only the transcript is retained.
       </p>
+
+      <ConsentGate
+        consent={consent}
+        onChange={setConsent}
+        audioEnabled={audioEnabled}
+        onAudioToggle={setAudioEnabled}
+      />
 
       <div className="session-form">
         <label>
@@ -176,12 +273,13 @@ export default function SessionRecord() {
         <div className="session-stats">
           <p>Captured frames: <strong>{frames.length}</strong></p>
           <p>Elapsed: <strong>{elapsedSec}s</strong></p>
+          <p>Audio: <strong>{audioEnabled ? 'recording' : 'off'}</strong></p>
           {recording ? (
             <button type="button" className="danger-btn" onClick={handleEnd} disabled={saving}>
               {saving ? 'Saving…' : 'End session'}
             </button>
           ) : (
-            <button type="button" onClick={handleStart} disabled={saving}>
+            <button type="button" onClick={handleStart} disabled={startDisabled}>
               Start session
             </button>
           )}

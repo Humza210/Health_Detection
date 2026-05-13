@@ -13,6 +13,12 @@ same client.
 > judgement. If you or a patient is in crisis, contact a crisis line or
 > licensed mental-health professional.
 
+> **Privacy & compliance.** AgileWorld is *not* HIPAA-certified. It is
+> designed to support a BAA path — owner-scoped data access, consent-gated
+> audio capture (Illinois two-party consent, BIPA, etc.), and immediate
+> deletion of raw audio after Whisper STT. See [PRIVACY.md](./PRIVACY.md)
+> for the full posture and roadmap to a HIPAA-ready deployment.
+
 ---
 
 ## Table of contents
@@ -56,6 +62,9 @@ regulatory path is short.
 | Pseudonymous client management | shipping |
 | Longitudinal trend across all sessions for a client | shipping |
 | Per-clinician auth, isolated tenants | shipping |
+| Consent-gated audio recording (HIPAA + IL/CA two-party consent + BIPA) | shipping |
+| Local speech-to-text (faster-whisper, no audio bytes retained) | shipping |
+| AI clinical-note drafter (Claude Haiku 4.5) | shipping |
 | Prediction history | shipping |
 | Webcam capture + photo upload (quick check, no session) | shipping |
 | Native C++17 image preprocessing path | optional |
