@@ -11,7 +11,7 @@ from pymongo.errors import PyMongoError
 
 from .config import get_settings
 from .database import close_mongo_connection, connect_to_mongo
-from .routers import auth, health, history, predict, sessions
+from .routers import auth, clients, health, history, predict, sessions
 
 log = logging.getLogger("agileworld")
 
@@ -53,6 +53,7 @@ def create_app() -> FastAPI:
     app.include_router(predict.router, prefix=api_prefix)
     app.include_router(history.router, prefix=api_prefix)
     app.include_router(sessions.router, prefix=api_prefix)
+    app.include_router(clients.router, prefix=api_prefix)
 
     @app.exception_handler(PyMongoError)
     async def _mongo_exc_handler(request: Request, exc: PyMongoError) -> JSONResponse:

@@ -27,6 +27,7 @@ class SessionRepository:
         user_id: str,
         label: str,
         notes: Optional[str],
+        client_id: Optional[str],
         started_at: datetime,
         ended_at: datetime,
         frames: List[Dict[str, Any]],
@@ -36,6 +37,7 @@ class SessionRepository:
             "user_id": user_id,
             "label": label,
             "notes": notes,
+            "client_id": client_id,
             "started_at": started_at,
             "ended_at": ended_at,
             "frames": frames,
@@ -45,6 +47,26 @@ class SessionRepository:
         result = await self.col.insert_one(doc)
         doc["_id"] = result.inserted_id
         return doc
+
+    async def list_for_client(
+        self, user_id: str, client_id: str, limit: int = 200, skip: int = 0,
+    ) -> List[Dict[str, Any]]:
+        cursor = self.col.find(
+            {"user_id": user_id, "client_id": client_id},
+            projection={"frames": 0},
+        ).sort("started_at", 1).skip(skip).limit(limit)
+        return [doc async for doc in cursor]
+
+    async def count_for_client(self, user_id: str, client_id: str) -> int:
+        return await self.col.count_documents({"user_id": user_id, "client_id": client_id})
+
+    async def last_session_at(self, user_id: str, client_id: str):
+        doc = await self.col.find_one(
+            {"user_id": user_id, "client_id": client_id},
+            projection={"started_at": 1},
+            sort=[("started_at", -1)],
+        )
+        return doc.get("started_at") if doc else None
 
     async def get(self, session_id: str, user_id: str) -> Optional[Dict[str, Any]]:
         try:

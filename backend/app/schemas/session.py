@@ -34,6 +34,7 @@ class SessionCreate(BaseModel):
     label: str = Field(min_length=1, max_length=120,
                        description="e.g. 'Patient A — 2026-05-12'")
     notes: Optional[str] = Field(default=None, max_length=2000)
+    client_id: Optional[str] = Field(default=None, description="optional Client (patient) reference")
     started_at: datetime
     ended_at: datetime
     frames: List[SessionFrame]
@@ -44,6 +45,7 @@ class SessionResponse(BaseModel):
     user_id: str
     label: str
     notes: Optional[str] = None
+    client_id: Optional[str] = None
     started_at: datetime
     ended_at: datetime
     frames: List[SessionFrame]
@@ -55,6 +57,7 @@ class SessionListItem(BaseModel):
     """Lightweight record for the sessions index page (no frame array)."""
     id: str
     label: str
+    client_id: Optional[str] = None
     started_at: datetime
     ended_at: datetime
     summary: SessionSummary

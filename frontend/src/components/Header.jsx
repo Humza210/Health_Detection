@@ -9,9 +9,9 @@ export default function Header() {
     <header className="app-header">
       <Link to="/" className="brand">AgileWorld</Link>
       <nav>
-        <Link to="/detect">Detect</Link>
+        <Link to="/clients">Clients</Link>
         <Link to="/sessions">Sessions</Link>
-        <Link to="/history">History</Link>
+        <Link to="/detect">Quick check</Link>
         <Link to="/about">About</Link>
         {authed ? (
           <button

@@ -72,3 +72,5 @@ async def _ensure_indexes() -> None:
     await db.users.create_index("email", unique=True)
     await db.predictions.create_index([("user_id", 1), ("created_at", -1)])
     await db.sessions.create_index([("user_id", 1), ("created_at", -1)])
+    await db.sessions.create_index([("user_id", 1), ("client_id", 1), ("started_at", 1)])
+    await db.clients.create_index([("user_id", 1), ("created_at", -1)])
