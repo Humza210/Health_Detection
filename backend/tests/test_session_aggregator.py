@@ -87,3 +87,47 @@ def test_emotion_means_sum_to_one_per_label_avg():
     # mean of (1.0, 0.0) for happy = 0.5; same for sad
     assert abs(s["emotion_means"]["happy"] - 0.5) < 1e-6
     assert abs(s["emotion_means"]["sad"] - 0.5) < 1e-6
+
+
+def test_hmm_absorbs_single_frame_flicker():
+    """A weak one-frame 'angry' spike between strong neutral frames should
+    be absorbed by Viterbi smoothing — the raw counter sees 2 transitions
+    (neutral->angry, angry->neutral), the smoothed counter sees 0."""
+    weak_angry = {
+        "angry": 0.45, "disgust": 0.0, "fear": 0.0, "happy": 0.0,
+        "neutral": 0.40, "sad": 0.10, "surprise": 0.05,
+    }
+    strong_neutral = {
+        "angry": 0.02, "disgust": 0.0, "fear": 0.02, "happy": 0.02,
+        "neutral": 0.90, "sad": 0.02, "surprise": 0.02,
+    }
+    frames = [_frame(t, "neutral", emotion=strong_neutral) for t in range(0, 20000, 2000)]
+    frames[5] = _frame(10000, "angry", emotion=weak_angry)  # one flicker
+
+    s = summarise(frames, duration_ms=20000)
+    assert s["emotion_transitions_raw"] == 2
+    assert s["emotion_transitions"] == 0
+    assert s["dominant_emotion_smoothed"] == "neutral"
+
+
+def test_hmm_preserves_sustained_burst():
+    """A strong 3-frame happy burst should survive smoothing — the
+    evidence overwhelms the stickiness prior."""
+    strong_happy = {
+        "angry": 0.0, "disgust": 0.0, "fear": 0.0, "happy": 0.92,
+        "neutral": 0.04, "sad": 0.02, "surprise": 0.02,
+    }
+    strong_neutral = {
+        "angry": 0.02, "disgust": 0.0, "fear": 0.02, "happy": 0.02,
+        "neutral": 0.90, "sad": 0.02, "surprise": 0.02,
+    }
+    seq = ["neutral"] * 4 + ["happy"] * 3 + ["neutral"] * 4
+    frames = [
+        _frame(i * 2000, top,
+               emotion=strong_happy if top == "happy" else strong_neutral)
+        for i, top in enumerate(seq)
+    ]
+    s = summarise(frames, duration_ms=22000)
+    # raw and smoothed both = 2 transitions (neutral -> happy -> neutral)
+    assert s["emotion_transitions_raw"] == 2
+    assert s["emotion_transitions"] == 2

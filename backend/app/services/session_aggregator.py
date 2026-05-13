@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from typing import Dict, Iterable, List, Mapping
 
+from .emotion_hmm import smooth as _viterbi_smooth
+
 EMOTION_LABELS = ("angry", "disgust", "fear", "happy", "neutral", "sad", "surprise")
 DISTRESS_EMOTIONS = {"sad", "fear", "angry"}
 
@@ -25,7 +27,15 @@ def _empty_means() -> Dict[str, float]:
 
 
 def summarise(frames: List[Mapping], duration_ms: int) -> Dict:
-    """Return a dict shaped like SessionSummary. Pure function — no IO."""
+    """Return a dict shaped like SessionSummary. Pure function — no IO.
+
+    Volatility metrics use HMM/Viterbi smoothing over the per-frame
+    emotion distributions (see services/emotion_hmm.py) so a single
+    noisy frame can't masquerade as a real mood change. The raw,
+    per-frame transition count is preserved as `emotion_transitions_raw`
+    for debugging; `emotion_transitions` is the smoothed count and is
+    what the UI shows.
+    """
     n = len(frames)
     if n == 0:
         return {
@@ -35,6 +45,8 @@ def summarise(frames: List[Mapping], duration_ms: int) -> Dict:
             "dominant_emotion": None,
             "emotion_means": _empty_means(),
             "emotion_transitions": 0,
+            "emotion_transitions_raw": 0,
+            "dominant_emotion_smoothed": None,
             "distress_pct": 0.0,
         }
 
@@ -63,17 +75,23 @@ def summarise(frames: List[Mapping], duration_ms: int) -> Dict:
     if counts_with_emotion > 0:
         dominant = max(means, key=means.get)
 
-    # transitions: count adjacent frames where top_emotion differs.
-    # we skip no-face frames to avoid spurious transitions.
-    transitions = 0
+    # Raw per-frame transition count (kept for debugging / regression).
+    raw_transitions = 0
     prev_top = None
     for f in frames:
         if not f.get("face_detected"):
             continue
         top = f.get("top_emotion") or f.get("top_indicator")
         if prev_top is not None and top != prev_top:
-            transitions += 1
+            raw_transitions += 1
         prev_top = top
+
+    # HMM-smoothed transition count + smoothed dominant emotion. Viterbi
+    # over the per-frame emotion distributions collapses sub-second
+    # flickers into clinically-meaningful runs (see emotion_hmm.py).
+    smoothed = _viterbi_smooth(frames)
+    transitions = smoothed.transition_count
+    dominant_smoothed = smoothed.dominant
 
     # distress % among face-detected frames
     distress_frames = 0
@@ -94,5 +112,7 @@ def summarise(frames: List[Mapping], duration_ms: int) -> Dict:
         "dominant_emotion": dominant,
         "emotion_means": means,
         "emotion_transitions": transitions,
+        "emotion_transitions_raw": raw_transitions,
+        "dominant_emotion_smoothed": dominant_smoothed,
         "distress_pct": distress_pct,
     }
