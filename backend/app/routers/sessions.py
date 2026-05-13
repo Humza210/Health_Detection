@@ -23,6 +23,7 @@ from ..schemas.session import (
     TranscriptSegmentOut,
 )
 from ..services.note_drafter import NoteDrafterError, generate_note_draft
+from ..services.risk_scanner import scan as scan_risk
 from ..services.session_aggregator import summarise
 from ..services.transcriber import TranscriberError, transcribe_audio
 from ..utils.security import get_current_user_id
@@ -285,6 +286,9 @@ async def transcribe_session(
             f"audio longer than {settings.max_audio_seconds // 60} min — refused",
         )
 
+    full_text = " ".join(s.text for s in result.segments).strip()
+    risk = scan_risk(full_text)
+
     transcript_dict = {
         "language": result.language,
         "duration_sec": result.duration_sec,
@@ -294,6 +298,7 @@ async def transcribe_session(
             for s in result.segments
         ],
         "transcribed_at": datetime.now(timezone.utc),
+        "risk": risk.to_dict(),
     }
     saved = await repo.set_transcript(session_id, user_id, transcript_dict)
     return _to_response(saved)

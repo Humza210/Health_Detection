@@ -112,6 +112,53 @@ def render_session_pdf(session: Mapping) -> bytes:
         ]))
         story.append(em_table)
 
+    # Risk-language scan (C-SSRS aligned). Only included when the transcript
+    # exists and the scanner found at least one hit — silent otherwise.
+    transcript = session.get("transcript") or {}
+    risk = transcript.get("risk") or {}
+    risk_hits = risk.get("hits") or []
+    if risk_hits:
+        overall_label = (risk.get("overall_label") or "none").upper()
+        story.append(Paragraph(f"Risk-language scan — {overall_label}", h2))
+        story.append(Paragraph(
+            "C-SSRS-aligned phrase scan over the session transcript. "
+            "Decision-support only; clinician judgement remains the source "
+            "of truth. Each row shows the matched phrase and surrounding "
+            "context.",
+            small,
+        ))
+        sev_label = {4: "IMMINENT", 3: "ACTIVE", 2: "PASSIVE", 1: "RISK"}
+        sorted_hits = sorted(
+            risk_hits, key=lambda h: (-int(h.get("severity", 0)), int(h.get("start", 0)))
+        )
+        rows = [["Severity", "Category", "Phrase", "Context"]]
+        for h in sorted_hits[:25]:
+            rows.append([
+                sev_label.get(int(h.get("severity", 0)), str(h.get("severity", 0))),
+                str(h.get("category", "")),
+                f"“{h.get('phrase', '')}”",
+                str(h.get("context", "")),
+            ])
+        risk_table = Table(rows, colWidths=[0.8 * inch, 1.1 * inch, 1.3 * inch, 3.0 * inch])
+        risk_table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0b1020")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("INNERGRID", (0, 1), (-1, -1), 0.25, colors.HexColor("#cdd3e6")),
+            ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#1f2748")),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f3f5fb")]),
+        ]))
+        story.append(risk_table)
+        if len(sorted_hits) > 25:
+            story.append(Paragraph(
+                f"Truncated — {len(sorted_hits) - 25} additional hits not shown.",
+                small,
+            ))
+
     if session.get("notes"):
         story.append(Paragraph("Notes", h2))
         story.append(Paragraph(session["notes"].replace("\n", "<br/>"), body))

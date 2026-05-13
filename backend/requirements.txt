@@ -24,6 +24,10 @@ anthropic==0.69.0
 # first use and cache to ~/.cache/huggingface (or HF_HOME). Default model
 # is configured via WHISPER_MODEL — `base` (~150 MB) is a good CPU pick.
 faster-whisper==1.0.3
+# Aho-Corasick multi-pattern matcher (C-backed). Used by services/risk_scanner.py
+# to scan transcripts for C-SSRS-aligned risk language in O(n + matches),
+# independent of lexicon size.
+pyahocorasick==2.1.0
 
 # Local C++ image preprocessing kernel (resize + normalise) — pybind11
 # extension built from cpp_modules/. Optional at runtime: services/
