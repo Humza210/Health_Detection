@@ -50,6 +50,14 @@ export default function SessionRecord() {
   const endedRef = useRef(false);
   // Mirror of `recording` for synchronous reads inside async callbacks.
   const recordingRef = useRef(false);
+  // Set of in-flight /predict promises. handleEnd waits for these
+  // (with a timeout) before deciding what to save — otherwise a click
+  // 1s before the first response would lose the frame.
+  const inFlightRef = useRef(new Set());
+  // Mirror of the `frames` state so handleEnd can read the LATEST value
+  // after awaiting in-flight predicts — the closure value of `frames`
+  // captured at the moment handleEnd was called is stale by then.
+  const framesRef = useRef([]);
 
   const [label, setLabel] = useState('');
   const [notes, setNotes] = useState('');
@@ -75,6 +83,10 @@ export default function SessionRecord() {
       .catch(() => { /* clients are optional */ });
   }, []);
 
+  // Keep framesRef in sync with state so handleEnd's post-wait read sees
+  // any late frames that landed during its 8s grace.
+  useEffect(() => { framesRef.current = frames; }, [frames]);
+
   // turning audio off resets the audio-consent checkbox
   useEffect(() => {
     if (!audioEnabled) {
@@ -87,35 +99,38 @@ export default function SessionRecord() {
     if (endedRef.current || !recordingRef.current) return;
     const dataUrl = webcamRef.current.getScreenshot();
     if (!dataUrl) return;
-    try {
-      const blob = await dataUrlToBlob(dataUrl);
-      const pred = await api.predict(blob);
-      // Drop the response if the session ended while this call was in
-      // flight. Otherwise frames keep appending after the user clicked
-      // End, which looks like a "lag" in the UI.
-      if (endedRef.current) return;
-      const ts = Date.now() - sessionStart;
-      setFrames((prev) => [
-        ...prev,
-        {
-          timestamp_ms: ts,
-          emotion: pred.emotion,
-          indicators: pred.indicators,
-          top_emotion: pred.top_emotion,
-          top_indicator: pred.top_indicator,
-          indicator_confidence: pred.indicator_confidence,
-          face_detected: pred.face_detected,
-        },
-      ]);
-      // Successful capture → any old error banner is stale, clear it.
-      setError((cur) => (cur ? null : cur));
-    } catch (e) {
-      // Surface to UI instead of swallowing in console.warn. The most
-      // common cause in production is a 429 from the rate limiter or a
-      // 5xx during a backend cold start.
-      console.warn('frame capture failed:', e.message);
-      setError(`Last frame failed: ${e.message}`);
-    }
+
+    // Wrap the network call in a tracked promise so handleEnd can await
+    // in-flight predicts before deciding whether to save.
+    const promise = (async () => {
+      try {
+        const blob = await dataUrlToBlob(dataUrl);
+        const pred = await api.predict(blob);
+        // The session may have ended between dispatch and response.
+        // If endedRef is now true, handleEnd is waiting for us — append
+        // the frame so it counts toward the save, then bail.
+        const ts = Date.now() - sessionStart;
+        setFrames((prev) => [
+          ...prev,
+          {
+            timestamp_ms: ts,
+            emotion: pred.emotion,
+            indicators: pred.indicators,
+            top_emotion: pred.top_emotion,
+            top_indicator: pred.top_indicator,
+            indicator_confidence: pred.indicator_confidence,
+            face_detected: pred.face_detected,
+          },
+        ]);
+        setError((cur) => (cur ? null : cur));
+      } catch (e) {
+        console.warn('frame capture failed:', e.message);
+        setError(`Last frame failed: ${e.message}`);
+      }
+    })();
+
+    inFlightRef.current.add(promise);
+    promise.finally(() => inFlightRef.current.delete(promise));
   }, []);
 
   useEffect(() => {
@@ -198,12 +213,9 @@ export default function SessionRecord() {
   }
 
   async function handleEnd() {
-    // Step 1 — STOP CAPTURING IMMEDIATELY.
-    //   The interval is cleared and the refs flip so in-flight predicts
-    //   that resolve after this point are dropped on the floor (see
-    //   captureOne's endedRef checks). The user sees instant feedback:
-    //   the button switches to "Ending session…" and stops growing the
-    //   frame count from late responses.
+    // Step 1 — stop scheduling new captures + flip refs synchronously so
+    // captureOne refuses any new screenshots. We DO let already-dispatched
+    // predicts complete (their frames count toward the save).
     endedRef.current = true;
     recordingRef.current = false;
     setRecording(false);
@@ -214,19 +226,24 @@ export default function SessionRecord() {
     setSaving(true);
     setError(null);
 
-    // Step 2 — wrap up audio. stopAudioCapture is fast (resolves on the
-    // MediaRecorder onstop callback) but we await it so the blob is final.
-    const audioBlob = await stopAudioCapture();
-
-    // Snapshot frames at end time. captureOne is gated by endedRef so
-    // nothing new should land after this point.
-    const finalFrames = frames;
-    if (finalFrames.length === 0) {
-      setError('No frames captured — try recording for a few more seconds.');
-      setSaving(false);
-      return;
+    // Step 2 — wait for in-flight predicts to settle (or 8s timeout).
+    // Otherwise clicking End within ~1s of Start would lose the first
+    // few frames that haven't returned yet.
+    const inFlight = Array.from(inFlightRef.current);
+    if (inFlight.length > 0) {
+      await Promise.race([
+        Promise.allSettled(inFlight),
+        new Promise((r) => setTimeout(r, 8000)),
+      ]);
     }
 
+    // Step 3 — finalise audio.
+    const audioBlob = await stopAudioCapture();
+
+    // Step 4 — save. We allow zero-frame sessions: the clinician's notes
+    // and any audio transcript still have value, and refusing the save
+    // would silently throw away whatever was captured.
+    const finalFrames = framesRef.current;
     try {
       const ended = new Date();
       const payload = {
