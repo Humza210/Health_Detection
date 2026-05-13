@@ -78,7 +78,22 @@ class SessionSummary(BaseModel):
     face_detected_pct: float = Field(ge=0.0, le=1.0)
     dominant_emotion: Optional[str] = None
     emotion_means: Dict[str, float] = Field(default_factory=dict)
-    emotion_transitions: int = Field(ge=0, description="how many times the top emotion changed")
+    emotion_transitions: int = Field(
+        ge=0,
+        description="HMM/Viterbi-smoothed transition count — noisy single-frame "
+        "flickers are absorbed, so this reflects clinically-meaningful affect "
+        "shifts rather than classifier jitter.",
+    )
+    emotion_transitions_raw: int = Field(
+        default=0, ge=0,
+        description="Unsmoothed per-frame transition count (legacy / debug).",
+    )
+    dominant_emotion_smoothed: Optional[str] = Field(
+        default=None,
+        description="Most common state in the Viterbi-smoothed sequence. May "
+        "differ from `dominant_emotion` (which is the highest mean score) when "
+        "one emotion sustains long runs but never reaches the highest peak.",
+    )
     distress_pct: float = Field(
         ge=0.0, le=1.0,
         description="fraction of face-detected frames where sad/fear/angry dominated",

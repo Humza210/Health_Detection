@@ -129,7 +129,11 @@ export default function SessionDetail() {
         <StatTile
           label="Emotion transitions"
           value={s.emotion_transitions}
-          hint="how often the top emotion changed"
+          hint={
+            s.emotion_transitions_raw !== undefined
+              ? `HMM-smoothed (raw: ${s.emotion_transitions_raw}) · ignores noisy single-frame flickers`
+              : 'how often the top emotion changed'
+          }
         />
         <StatTile
           label="Frames captured"
