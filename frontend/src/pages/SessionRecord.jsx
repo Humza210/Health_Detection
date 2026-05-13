@@ -12,11 +12,13 @@ function dataUrlToBlob(dataUrl) {
   return fetch(dataUrl).then((r) => r.blob());
 }
 
-function consentReady(consent, audioEnabled) {
-  if (!consent.recording_consent) return false;
-  if (!consent.clinician_attestation) return false;
-  if (audioEnabled && !consent.audio_consent) return false;
-  return true;
+function missingPrereqs(consent, audioEnabled, label) {
+  const missing = [];
+  if (!label.trim()) missing.push('add a session label');
+  if (!consent.recording_consent) missing.push('confirm webcam consent');
+  if (!consent.clinician_attestation) missing.push('confirm clinician attestation');
+  if (audioEnabled && !consent.audio_consent) missing.push('confirm audio consent');
+  return missing;
 }
 
 /**
@@ -147,22 +149,29 @@ export default function SessionRecord() {
   }
 
   async function handleStart() {
-    if (!label.trim()) {
-      setError('Add a label first (e.g. patient pseudonym + date).');
-      return;
-    }
-    if (!consentReady(consent, audioEnabled)) {
-      setError('Confirm the consent boxes above before starting the session.');
+    const missing = missingPrereqs(consent, audioEnabled, label);
+    if (missing.length > 0) {
+      setError(`Cannot start — please: ${missing.join(', ')}.`);
       return;
     }
     setError(null);
     setFrames([]);
     setStartedAt(Date.now());
-    try {
-      await startAudioCapture();
-    } catch (e) {
-      setError(`Could not start audio capture: ${e.message}`);
-      return;
+
+    // Try audio if enabled, but DON'T block the whole session on audio
+    // failure — fall back to video-only and warn. The most common failure
+    // here is mic permission denied or an unsupported MediaRecorder mimeType.
+    if (audioEnabled) {
+      try {
+        await startAudioCapture();
+      } catch (e) {
+        console.warn('audio capture failed; continuing video-only:', e);
+        setError(
+          `Audio could not be captured (${e.message}). Continuing with video only — ` +
+          `the session will still record emotion data.`,
+        );
+        // continue — do not return
+      }
     }
     setRecording(true);
   }
@@ -205,11 +214,25 @@ export default function SessionRecord() {
     }
   }
 
+  // Tick once a second while recording so the elapsed counter actually moves
+  // (frames only arrive every 2s; the older code only re-rendered when a
+  // frame landed, so the counter appeared stuck at 0 for the first 2s).
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!recording) return undefined;
+    const t = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [recording]);
+
+  // tick is referenced so React re-renders the elapsed counter each second
+  // while recording. Value itself is unused.
+  void tick;
   const elapsedSec = startedAt && recording
     ? Math.floor((Date.now() - startedAt) / 1000)
     : (startedAt && frames.length > 0 ? Math.floor((frames[frames.length - 1].timestamp_ms) / 1000) : 0);
 
-  const startDisabled = recording || saving || !consentReady(consent, audioEnabled);
+  const missing = missingPrereqs(consent, audioEnabled, label);
+  const startDisabled = recording || saving || missing.length > 0;
 
   return (
     <section className="session-record">
@@ -282,6 +305,13 @@ export default function SessionRecord() {
             <button type="button" onClick={handleStart} disabled={startDisabled}>
               Start session
             </button>
+          )}
+          {/* Live, visible reason the Start button is greyed out. Single
+              biggest UX win — disabled buttons are otherwise mysterious. */}
+          {!recording && !saving && missing.length > 0 && (
+            <p className="muted-label" style={{ marginTop: 6 }}>
+              To enable: {missing.join(' · ')}.
+            </p>
           )}
           {error && <p className="error">{error}</p>}
         </div>
