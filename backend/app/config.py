@@ -30,6 +30,13 @@ class Settings(BaseSettings):
     allowed_origins: str = "http://localhost:3000"
     max_upload_bytes: int = 8 * 1024 * 1024
 
+    # Anthropic API — used by the clinical-note drafter.
+    anthropic_api_key: str = ""
+    # Default to Haiku 4.5: fast, cheap (~$0.001 / draft), plenty capable for
+    # templated SOAP-note generation. Bump to claude-opus-4-7 for richer
+    # drafts at ~10x the cost.
+    note_drafter_model: str = "claude-haiku-4-5"
+
     @field_validator("allowed_origins")
     @classmethod
     def _strip(cls, v: str) -> str:

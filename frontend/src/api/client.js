@@ -68,4 +68,8 @@ export const api = {
   deleteAssessment: (id) => request(`/assessments/${id}`, { method: 'DELETE' }),
 
   sessionPdfUrl: (id) => `${BASE}/sessions/${id}/pdf`,
+  generateNoteDraft: (id) =>
+    request(`/sessions/${id}/note-draft`, { method: 'POST' }),
+  saveNoteFinal: (id, noteFinal) =>
+    request(`/sessions/${id}/note`, { method: 'PATCH', body: { note_final: noteFinal } }),
 };

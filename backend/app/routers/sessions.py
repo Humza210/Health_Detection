@@ -7,12 +7,14 @@ from ..models.client_repo import ClientRepository
 from ..models.session_repo import SessionRepository
 from ..services.pdf_report import render_session_pdf
 from ..schemas.session import (
+    NoteUpdate,
     SessionCreate,
     SessionListItem,
     SessionListResponse,
     SessionResponse,
     SessionSummary,
 )
+from ..services.note_drafter import NoteDrafterError, generate_note_draft
 from ..services.session_aggregator import summarise
 from ..utils.security import get_current_user_id
 
@@ -71,6 +73,10 @@ async def create_session(
         ended_at=saved["ended_at"],
         frames=payload.frames,
         summary=SessionSummary(**saved["summary"]),
+        note_draft=saved.get("note_draft"),
+        note_final=saved.get("note_final"),
+        note_draft_at=saved.get("note_draft_at"),
+        note_final_at=saved.get("note_final_at"),
         created_at=saved["created_at"],
     )
 
@@ -113,6 +119,10 @@ async def get_session(
     d = await repo.get(session_id, user_id)
     if not d:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "session not found")
+    return _to_response(d)
+
+
+def _to_response(d: dict) -> SessionResponse:
     return SessionResponse(
         id=str(d["_id"]),
         user_id=d["user_id"],
@@ -121,8 +131,12 @@ async def get_session(
         client_id=d.get("client_id"),
         started_at=d["started_at"],
         ended_at=d["ended_at"],
-        frames=d["frames"],
+        frames=d.get("frames", []),
         summary=SessionSummary(**d["summary"]),
+        note_draft=d.get("note_draft"),
+        note_final=d.get("note_final"),
+        note_draft_at=d.get("note_draft_at"),
+        note_final_at=d.get("note_final_at"),
         created_at=d["created_at"],
     )
 
@@ -136,6 +150,44 @@ async def delete_session(
     ok = await repo.delete(session_id, user_id)
     if not ok:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "session not found")
+
+
+@router.post("/{session_id}/note-draft", response_model=SessionResponse)
+async def create_note_draft(
+    session_id: str,
+    user_id: str = Depends(get_current_user_id),
+) -> SessionResponse:
+    """Generate a SOAP-format clinical note draft via Claude.
+
+    Replaces any previous draft. The therapist's edits (saved via
+    PATCH /sessions/{id}/note) are not overwritten — they live in
+    note_final.
+    """
+    repo = SessionRepository()
+    d = await repo.get(session_id, user_id)
+    if not d:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "session not found")
+    try:
+        draft = generate_note_draft(d)
+    except NoteDrafterError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+    updated = await repo.set_note(session_id, user_id, note_draft=draft)
+    return _to_response(updated)
+
+
+@router.patch("/{session_id}/note", response_model=SessionResponse)
+async def update_note_final(
+    session_id: str,
+    payload: NoteUpdate,
+    user_id: str = Depends(get_current_user_id),
+) -> SessionResponse:
+    """Save the therapist's edited / final version of the note."""
+    repo = SessionRepository()
+    d = await repo.get(session_id, user_id)
+    if not d:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "session not found")
+    updated = await repo.set_note(session_id, user_id, note_final=payload.note_final)
+    return _to_response(updated)
 
 
 @router.get("/{session_id}/pdf")
