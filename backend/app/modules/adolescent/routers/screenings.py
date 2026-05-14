@@ -282,7 +282,8 @@ async def finalise(
     return _to_response(updated)
 
 
-@router.delete("/{screening_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{screening_id}", status_code=status.HTTP_204_NO_CONTENT,
+                response_model=None)
 async def delete_screening(
     screening_id: str,
     user_id: str = Depends(get_current_user_id),

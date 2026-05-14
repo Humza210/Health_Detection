@@ -2,8 +2,8 @@
  * Adolescent — module 3 of the Tessera platform.
  *
  * Multimodal screening for high-school students. Counselor-facilitated
- * (live, face + voice) in Phase A; self-serve student flow is planned
- * for a follow-up release.
+ * (live, face + voice). Age-gated to 13-18 via the from-scratch face-
+ * age estimator.
  */
 import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
@@ -20,10 +20,10 @@ export const moduleMeta = {
   description:
     'Counselor-facilitated screening for social anxiety, school stress, '
     + 'low mood, withdrawal, irritability, sleep distress, peer conflict, '
-    + 'and somatic signals. Per-construct scores, crisis routing, suggested '
-    + 'follow-up scales, and optional self-guided coping exercises. '
-    + 'Phase A scaffold — face/voice models stubbed pending Phase B '
-    + '(CNN + LSTM, from-scratch).',
+    + 'and somatic signals. From-scratch face and voice CNNs, age-gated '
+    + 'to 13-18 to keep the model in its trained distribution. Per-construct '
+    + 'scores, crisis routing, suggested follow-up scales, and optional '
+    + 'self-guided coping exercises.',
   audience: 'School counselors and adolescent mental-health providers',
   path: '/adolescent',
   routes: [
