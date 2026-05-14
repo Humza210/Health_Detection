@@ -203,6 +203,12 @@ async def append_voice(
     # finalise step can fuse without re-running the stub.
     clip["_construct_scores"] = out.construct_scores
     clip["_captured_at"] = datetime.now(timezone.utc)
+    # Phase B-1: persist the spectrogram provenance so the future
+    # CNN-LSTM head (B-3) can be A/B'd against the stub without
+    # re-uploading audio.
+    clip["_feature_backend"] = out.feature_backend
+    clip["_log_mel_shape"] = list(out.log_mel_shape) if out.log_mel_shape else []
+    clip["_log_mel_summary"] = out.log_mel_summary
     updated = await repo.append_voice_clip(screening_id, user_id, clip)
     return _to_response(updated)
 

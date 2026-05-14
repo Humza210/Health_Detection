@@ -35,6 +35,13 @@ pyahocorasick==2.1.0
 # extension isn't importable, so failed builds don't break the deploy.
 # Build deps (gcc/g++/python-dev) ship with the DO Python buildpack.
 ./cpp_modules
+# Local C++ audio kernel — log-mel spectrogram + DSA primitives
+# (RingBuffer, TopKHeap), used by the Adolescent voice-paralinguistic
+# pipeline. Optional at runtime; audio_features.py falls back to NumPy.
+./cpp_modules_audio
+# Audio I/O — decode .webm / .wav / .ogg uploaded voice prompts to
+# float32 PCM for the spectrogram kernel.
+soundfile==0.12.1
 python-dotenv==1.0.1
 loguru==0.7.3
 
