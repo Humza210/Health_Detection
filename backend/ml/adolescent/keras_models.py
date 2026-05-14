@@ -268,10 +268,18 @@ def build_voice_construct_model(n_mels: int = VOICE_N_MELS,
     # Per-clip z-score normalisation: mel spectrograms vary wildly in
     # absolute scale between recording devices. Subtracting the per-clip
     # mean and dividing by std puts every input on the same footing.
+    # Implemented as a registered Layer subclass (not Lambda) so the
+    # backend can load the .keras file without safe_mode=False.
     import tensorflow as tf  # noqa: WPS433
-    x = layers.Lambda(lambda t: (t - tf.reduce_mean(t, axis=[1, 2, 3], keepdims=True))
-                       / (tf.math.reduce_std(t, axis=[1, 2, 3], keepdims=True) + 1e-6),
-                       name="per_clip_zscore")(x)
+
+    @tf.keras.utils.register_keras_serializable(package="tessera")
+    class PerClipZScore(layers.Layer):
+        def call(self, x):
+            mean = tf.reduce_mean(x, axis=[1, 2, 3], keepdims=True)
+            std = tf.math.reduce_std(x, axis=[1, 2, 3], keepdims=True)
+            return (x - mean) / (std + 1e-6)
+
+    x = PerClipZScore(name="per_clip_zscore")(x)
 
     for filters, pool in [
         (32, True),
