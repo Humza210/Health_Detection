@@ -56,7 +56,7 @@ _BAND_UNDER = 0
 _IN_BAND_INDEX = 1
 _BAND_OVER = 2
 
-_DEFAULT_CHECKPOINT = "backend/ml/checkpoints/adolescent/age_estimator.keras"
+_DEFAULT_CHECKPOINT = "ml/checkpoints/adolescent/age_estimator.keras"
 _MODEL_PATH_ENV = "ADOLESCENT_AGE_GATE_PATH"
 _BYPASS_ENV = "ADOLESCENT_AGE_GATE_BYPASS"
 

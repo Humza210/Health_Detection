@@ -32,7 +32,7 @@ VOICE_N_FFT = 1024
 VOICE_HOP_LENGTH = 512
 VOICE_CLIP_SECONDS = 3.0
 
-_DEFAULT_CHECKPOINT = "backend/ml/checkpoints/adolescent/voice_construct.keras"
+_DEFAULT_CHECKPOINT = "ml/checkpoints/adolescent/voice_construct.keras"
 _MODEL_PATH_ENV = "ADOLESCENT_VOICE_MODEL_PATH"
 
 CONSTRUCTS = (
