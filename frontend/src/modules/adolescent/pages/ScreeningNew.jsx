@@ -57,6 +57,9 @@ export default function ScreeningNew() {
   const intervalRef = useRef(null);
   const recordingRef = useRef(false);
   const screeningIdRef = useRef(null);
+  const promptTimerRef = useRef(null);
+  const cycleAbortRef = useRef(false);
+  const frameFailRef = useRef(0);
 
   const [phase, setPhase] = useState('age_gate');
   const [ageGateToken, setAgeGateToken] = useState(null);
@@ -73,7 +76,8 @@ export default function ScreeningNew() {
   const [frameCount, setFrameCount] = useState(0);
   const [error, setError] = useState(null);
   const [currentPrompt, setCurrentPrompt] = useState(0);
-  const [voiceState, setVoiceState] = useState('idle'); // 'idle' | 'recording' | 'uploading' | 'done'
+  const [voiceState, setVoiceState] = useState('idle'); // 'idle' | 'recording' | 'uploading'
+  const [promptElapsed, setPromptElapsed] = useState(0);
   const [enableExercises, setEnableExercises] = useState(true);
 
   const audioRecorderRef = useRef(null);
@@ -83,7 +87,9 @@ export default function ScreeningNew() {
 
   // Cleanup on unmount
   useEffect(() => () => {
+    cycleAbortRef.current = true;
     if (intervalRef.current) clearInterval(intervalRef.current);
+    if (promptTimerRef.current) clearTimeout(promptTimerRef.current);
     if (audioStreamRef.current) audioStreamRef.current.getTracks().forEach((t) => t.stop());
   }, []);
 
@@ -101,11 +107,94 @@ export default function ScreeningNew() {
         top_emotion: pred.top_emotion,
         face_detected: pred.face_detected,
       });
+      frameFailRef.current = 0;
       setFrameCount((c) => c + 1);
     } catch (e) {
+      // Surface persistent network issues — don't silently swallow.
+      frameFailRef.current += 1;
       console.warn('frame capture failed:', e.message);
+      if (frameFailRef.current === 5) {
+        setError('Frame capture is failing — check your connection. The session is still running but no data is being saved.');
+      }
     }
   }, []);
+
+  function releaseMic() {
+    if (audioStreamRef.current) {
+      audioStreamRef.current.getTracks().forEach((t) => t.stop());
+      audioStreamRef.current = null;
+    }
+  }
+
+  async function recordOnePrompt(promptIndex) {
+    return new Promise((resolve) => {
+      if (!audioStreamRef.current || cycleAbortRef.current) { resolve(); return; }
+      audioChunksRef.current = [];
+      const mr = new MediaRecorder(audioStreamRef.current, { mimeType: 'audio/webm' });
+      const targetSec = VOICE_PROMPTS[promptIndex]?.target_sec || 30;
+
+      mr.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
+      };
+      mr.onstop = async () => {
+        if (promptTimerRef.current) {
+          clearInterval(promptTimerRef.current);
+          promptTimerRef.current = null;
+        }
+        const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+        audioRecorderRef.current = null;
+        audioChunksRef.current = [];
+        if (blob.size > 0 && screeningIdRef.current && !cycleAbortRef.current) {
+          setVoiceState('uploading');
+          try {
+            const updated = await adolescent.appendVoice(screeningIdRef.current, blob);
+            setScreening(updated);
+          } catch (e) {
+            console.warn('voice upload failed:', e.message);
+            setError(`Voice upload failed for question ${promptIndex + 1}: ${e.message}`);
+          }
+        }
+        setVoiceState('idle');
+        resolve();
+      };
+
+      audioRecorderRef.current = mr;
+      setVoiceState('recording');
+      setPromptElapsed(0);
+      mr.start();
+
+      // Tick every second so the UI shows progress; auto-stop at target.
+      const startedTs = Date.now();
+      promptTimerRef.current = setInterval(() => {
+        const elapsed = Math.floor((Date.now() - startedTs) / 1000);
+        setPromptElapsed(elapsed);
+        if (elapsed >= targetSec) {
+          try { mr.stop(); } catch { /* already stopped */ }
+        }
+      }, 1000);
+    });
+  }
+
+  async function recordVoicePromptCycle() {
+    for (let i = 0; i < VOICE_PROMPTS.length; i += 1) {
+      if (cycleAbortRef.current || !recordingRef.current) break;
+      setCurrentPrompt(i);
+      // eslint-disable-next-line no-await-in-loop
+      await recordOnePrompt(i);
+    }
+    releaseMic();
+    if (recordingRef.current && !cycleAbortRef.current) {
+      finishCapture();
+    }
+  }
+
+  function skipPrompt() {
+    if (promptTimerRef.current) {
+      clearInterval(promptTimerRef.current);
+      promptTimerRef.current = null;
+    }
+    try { audioRecorderRef.current?.stop(); } catch { /* already stopped */ }
+  }
 
   async function startScreening() {
     const missing = missingPrereqs(consent, studentPseudonym);
@@ -131,77 +220,35 @@ export default function ScreeningNew() {
       setScreening(created);
       startedAtRef.current = Date.now();
       recordingRef.current = true;
+      cycleAbortRef.current = false;
+      frameFailRef.current = 0;
       setPhase('capturing');
+
+      // ① Start face-frame loop.
       intervalRef.current = setInterval(captureFrame, SAMPLE_EVERY_MS);
+
+      // ② Acquire mic ONCE for the whole session.
+      try {
+        audioStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (e) {
+        setError(`Microphone blocked: ${e.message}. Video frames will still be captured.`);
+        return;  // run video-only
+      }
+
+      // ③ Kick off the voice-prompt cycle asynchronously.
+      recordVoicePromptCycle();
     } catch (e) {
       setError(e.message);
     }
   }
 
-  async function startVoicePrompt() {
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setError('Audio recording is not supported in this browser.'); return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      audioStreamRef.current = stream;
-      audioChunksRef.current = [];
-      const mr = new MediaRecorder(stream, { mimeType: 'audio/webm' });
-      mr.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
-      };
-      mr.start();
-      audioRecorderRef.current = mr;
-      setVoiceState('recording');
-    } catch (e) {
-      setError(`Microphone access denied: ${e.message}`);
-    }
-  }
-
-  function stopVoicePrompt() {
-    return new Promise((resolve) => {
-      const mr = audioRecorderRef.current;
-      if (!mr) { resolve(null); return; }
-      mr.onstop = () => {
-        const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
-        audioRecorderRef.current = null;
-        audioChunksRef.current = [];
-        if (audioStreamRef.current) {
-          audioStreamRef.current.getTracks().forEach((t) => t.stop());
-          audioStreamRef.current = null;
-        }
-        resolve(blob.size > 0 ? blob : null);
-      };
-      try { mr.stop(); } catch { resolve(null); }
-    });
-  }
-
-  async function uploadVoicePrompt() {
-    setVoiceState('uploading');
-    const blob = await stopVoicePrompt();
-    if (!blob) {
-      setVoiceState('idle');
-      setError('No audio captured.');
-      return;
-    }
-    try {
-      const updated = await adolescent.appendVoice(screeningIdRef.current, blob);
-      setScreening(updated);
-      setVoiceState('done');
-      // auto-advance to next prompt
-      if (currentPrompt + 1 < VOICE_PROMPTS.length) {
-        setCurrentPrompt((p) => p + 1);
-        setVoiceState('idle');
-      }
-    } catch (e) {
-      setError(`Voice upload failed: ${e.message}`);
-      setVoiceState('idle');
-    }
-  }
-
   async function finishCapture() {
+    cycleAbortRef.current = true;
     recordingRef.current = false;
     if (intervalRef.current) { clearInterval(intervalRef.current); intervalRef.current = null; }
+    if (promptTimerRef.current) { clearInterval(promptTimerRef.current); promptTimerRef.current = null; }
+    try { audioRecorderRef.current?.stop(); } catch { /* already stopped */ }
+    releaseMic();
     setPhase('review');
   }
 
@@ -316,72 +363,82 @@ export default function ScreeningNew() {
             className="webcam"
           />
           <div className="session-stats">
-            <h3>Voice prompt {currentPrompt + 1} of {VOICE_PROMPTS.length}</h3>
-            {VOICE_PROMPTS[currentPrompt] && (
+            {phase === 'capturing' && (() => {
+              const target = VOICE_PROMPTS[currentPrompt]?.target_sec || 30;
+              const pct = Math.min(100, Math.round((promptElapsed / target) * 100));
+              return (
+                <>
+                  <h3>
+                    Question {currentPrompt + 1} of {VOICE_PROMPTS.length}
+                  </h3>
+                  {VOICE_PROMPTS[currentPrompt] && (
+                    <>
+                      <p style={{ marginTop: 4 }}>
+                        <strong>{VOICE_PROMPTS[currentPrompt].title}</strong>
+                      </p>
+                      <p style={{ color: 'var(--ink-2)' }}>
+                        "{VOICE_PROMPTS[currentPrompt].body}"
+                      </p>
+                    </>
+                  )}
+                  <div className="prompt-progress" aria-label="recording progress">
+                    <div className="prompt-progress-bar" style={{ width: `${pct}%` }} />
+                  </div>
+                  <p className="fine-print" style={{ marginTop: 4 }}>
+                    {voiceState === 'recording' && (
+                      <>● Listening — {promptElapsed}s of ~{target}s</>
+                    )}
+                    {voiceState === 'uploading' && <>Saving response…</>}
+                    {voiceState === 'idle' && <>Getting ready…</>}
+                  </p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 12 }}>
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      onClick={skipPrompt}
+                      disabled={voiceState !== 'recording'}
+                    >
+                      I'm done with this question →
+                    </button>
+                    <button type="button" className="ghost-btn" onClick={finishCapture}>
+                      End session
+                    </button>
+                  </div>
+                  <p className="fine-print" style={{ marginTop: 12 }}>
+                    Frames captured: <strong>{frameCount}</strong> · Responses recorded:{' '}
+                    <strong>{screening?.voice_clips?.length || 0}</strong>
+                  </p>
+                </>
+              );
+            })()}
+
+            {phase === 'review' && (
               <>
-                <p style={{ marginTop: 4 }}>
-                  <strong>{VOICE_PROMPTS[currentPrompt].title}</strong>
+                <h3>Session complete</h3>
+                <p style={{ color: 'var(--ink-2)', marginTop: 4 }}>
+                  Frames captured: <strong>{frameCount}</strong> · Responses
+                  recorded: <strong>{screening?.voice_clips?.length || 0}</strong>
                 </p>
-                <p style={{ color: 'var(--ink-2)' }}>
-                  "{VOICE_PROMPTS[currentPrompt].body}"
-                </p>
-                <p className="fine-print">
-                  Target ~{VOICE_PROMPTS[currentPrompt].target_sec}s. Stop early if
-                  the student is finished.
-                </p>
+                <label className="consent-row" style={{ padding: '6px 0', marginTop: 12 }}>
+                  <input
+                    type="checkbox"
+                    checked={enableExercises}
+                    onChange={(e) => setEnableExercises(e.target.checked)}
+                  />
+                  <span>Surface student-facing coping exercises in the final report.</span>
+                </label>
+                <button type="button" className="primary-btn" onClick={finaliseScreening}>
+                  Finalise &amp; view report
+                </button>
               </>
             )}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
-              {phase === 'capturing' && voiceState === 'idle' && currentPrompt < VOICE_PROMPTS.length && (
-                <button type="button" className="primary-btn" onClick={startVoicePrompt}>
-                  Start voice prompt
-                </button>
-              )}
-              {voiceState === 'recording' && (
-                <button type="button" className="danger-btn" onClick={uploadVoicePrompt}>
-                  Stop & upload
-                </button>
-              )}
-              {voiceState === 'uploading' && (
-                <button type="button" className="primary-btn" disabled>
-                  Uploading & transcribing…
-                </button>
-              )}
-              {phase === 'capturing' && currentPrompt >= VOICE_PROMPTS.length - 1 && voiceState === 'done' && (
-                <button type="button" className="primary-btn" onClick={finishCapture}>
-                  Finish capture
-                </button>
-              )}
-              {phase === 'capturing' && (
-                <button type="button" className="ghost-btn" onClick={finishCapture}>
-                  End screening early
-                </button>
-              )}
-              {phase === 'review' && (
-                <>
-                  <label className="consent-row" style={{ padding: '6px 0' }}>
-                    <input
-                      type="checkbox"
-                      checked={enableExercises}
-                      onChange={(e) => setEnableExercises(e.target.checked)}
-                    />
-                    <span>Surface student-facing coping exercises in the final report.</span>
-                  </label>
-                  <button type="button" className="primary-btn" onClick={finaliseScreening}>
-                    Finalise &amp; view report
-                  </button>
-                </>
-              )}
-              {phase === 'finalising' && (
-                <button type="button" className="primary-btn" disabled>
-                  Finalising…
-                </button>
-              )}
-            </div>
-            <p className="fine-print" style={{ marginTop: 12 }}>
-              Frames captured: <strong>{frameCount}</strong> · Voice prompts done:{' '}
-              <strong>{screening?.voice_clips?.length || 0}</strong>
-            </p>
+
+            {phase === 'finalising' && (
+              <button type="button" className="primary-btn" disabled>
+                Finalising…
+              </button>
+            )}
+
             {error && <p className="error-message" role="alert" style={{ marginTop: 8 }}>{error}</p>}
           </div>
         </div>
