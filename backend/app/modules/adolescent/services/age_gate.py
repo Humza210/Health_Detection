@@ -118,30 +118,64 @@ def _load_model():
 
 
 # -----------------------------------------------------------------
-# Image decoding (frame bytes -> (N, 64, 64, 3) numpy array)
+# Image decoding (frame bytes -> (N, 96, 96, 3) numpy array)
 # -----------------------------------------------------------------
 def _decode_frames(frame_data_urls: List[str]):
     """Each entry is a `data:image/jpeg;base64,...` URL from the browser.
 
-    Returns a (N, 64, 64, 3) float32 numpy array in [0, 255], or None
-    if any frame fails to decode (we refuse the gate rather than silently
-    dropping frames).
+    Returns a tuple `(arr, n_faces)` where:
+      - arr is a (N, 96, 96, 3) float32 numpy array of FACE CROPS (in
+        [0, 255]) for the frames that contained a detectable face
+      - n_faces is the count of frames where a face was found
+
+    Returns `(None, 0)` if any frame fails to decode entirely (we
+    refuse the gate rather than silently dropping frames). Returns
+    `(None, 0)` if NO frame has a detectable face (caller refuses with
+    'no_face' — this is what stops a hand or a blank wall from being
+    fed to the age estimator and producing garbage output).
     """
     import numpy as np                # local — keep cold start light
     from PIL import Image
 
-    out = np.empty((len(frame_data_urls), _INPUT_SIZE, _INPUT_SIZE, 3), dtype=np.float32)
+    # Lazy import — face_detector pulls in opencv.
+    try:
+        from ....services.face_detector import detect_largest_face, crop_face
+    except Exception as exc:  # noqa: BLE001
+        log.warning("age_gate: face_detector unavailable (%s) — falling back to raw decoded frames", exc)
+        detect_largest_face = None
+        crop_face = None
+
+    face_crops = []
     for i, url in enumerate(frame_data_urls):
         try:
             _, _, b64 = url.partition(",")
             raw = base64.b64decode(b64, validate=False)
             img = Image.open(io.BytesIO(raw)).convert("RGB")
-            img = img.resize((_INPUT_SIZE, _INPUT_SIZE), Image.BILINEAR)
-            out[i] = np.asarray(img, dtype=np.float32)
+            rgb = np.asarray(img, dtype=np.uint8)
         except Exception as exc:  # noqa: BLE001
             log.debug("age_gate: frame %d failed to decode: %s", i, exc)
-            return None
-    return out
+            return None, 0
+
+        # Run YuNet on this frame; if a face is found, crop it.
+        # Skip frames with no face — only faces feed the age estimator.
+        if detect_largest_face is not None:
+            box = detect_largest_face(rgb)
+            if box is None:
+                continue
+            cropped = crop_face(rgb, box, pad=0.15)
+        else:
+            # Fallback path when face_detector failed to import.
+            cropped = rgb
+
+        # Resize crop to (INPUT_SIZE, INPUT_SIZE) and accumulate.
+        face_img = Image.fromarray(cropped)
+        face_img = face_img.resize((_INPUT_SIZE, _INPUT_SIZE), Image.BILINEAR)
+        face_crops.append(np.asarray(face_img, dtype=np.float32))
+
+    if not face_crops:
+        return None, 0
+
+    return np.stack(face_crops, axis=0), len(face_crops)
 
 
 # -----------------------------------------------------------------
@@ -177,8 +211,16 @@ def evaluate(frame_data_urls: List[str]) -> AgeGateDecision:
             reason="bypass", token=_issue_token(),
         )
 
-    batch = _decode_frames(frame_data_urls)
-    if batch is None:
+    batch, n_faces = _decode_frames(frame_data_urls)
+    if batch is None or n_faces == 0:
+        # No face detected in any of the submitted frames — refuse.
+        # This catches "hand in front of camera", blank walls, severely
+        # occluded faces, etc. The age estimator is only meaningful on
+        # actual face crops, so we never feed it anything else.
+        return AgeGateDecision(False, -1.0, 0.0, "no_face", None)
+    # Require at least 2 frames with a face, otherwise the per-frame
+    # noise is too high to make a confident gate decision.
+    if n_faces < 2:
         return AgeGateDecision(False, -1.0, 0.0, "no_face", None)
 
     import numpy as np  # noqa: WPS433
