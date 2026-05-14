@@ -42,28 +42,37 @@ _MODULE_FACTORIES = (
 
 
 async def _warm_adolescent_models() -> None:
-    """Eagerly load the three Adolescent Keras checkpoints in a worker
-    thread on startup. Without this, the FIRST user request after a
-    deploy pays ~10s of TensorFlow cold-start + 3 × model loads, which
-    blows past DO's 30s gateway timeout and surfaces as 504s for the
-    user — especially on the voice endpoint where Whisper also runs."""
+    """Lazy-load the age gate model in a background task ~10s after
+    boot. We do NOT load all three Keras checkpoints at boot anymore:
+    that pushed memory over the 512 MB DO basic tier and OOM'd the
+    container on first deploy.
+
+    Strategy:
+      - age_gate: warmed in background after a 10s delay (so health
+        checks pass first). Needed FIRST because every screening
+        starts with /age-gate.
+      - face_construct, voice_construct: lazy-load on first inference
+        request, accepting the ~5-8s first-hit latency rather than
+        paying the memory cost at boot.
+    """
     import asyncio
     import logging
     log = logging.getLogger("adolescent.warmup")
 
-    def _load_all():
-        try:
-            from .modules.adolescent.services import age_gate, face_construct_keras, voice_construct_keras
-            age_gate._load()
-            face_construct_keras._load()
-            voice_construct_keras._load()
-            log.info("adolescent: warmed face_construct, age_estimator, voice_construct")
-        except Exception as exc:  # noqa: BLE001
-            log.warning("adolescent warmup failed (will lazy-load on first request): %s", exc)
+    async def _warm_later():
+        await asyncio.sleep(10)
+        loop = asyncio.get_running_loop()
+        def _load_age():
+            try:
+                from .modules.adolescent.services import age_gate
+                age_gate._load()
+                log.info("adolescent: age_gate warmed in background")
+            except Exception as exc:  # noqa: BLE001
+                log.warning("age_gate warmup failed: %s", exc)
+        await loop.run_in_executor(None, _load_age)
 
-    # Run in a worker thread so the event loop isn't blocked while TF
-    # imports + loads the 3 .keras files (~10s combined on CPU).
-    asyncio.get_event_loop().run_in_executor(None, _load_all)
+    # Fire-and-forget — don't block lifespan startup.
+    asyncio.create_task(_warm_later())
 
 
 @asynccontextmanager
