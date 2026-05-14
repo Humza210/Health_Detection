@@ -41,15 +41,20 @@ log = logging.getLogger(__name__)
 _INPUT_SIZE = 96
 _AGE_GATE_MIN = 13.0
 _AGE_GATE_MAX = 19.0
+# Cushions are intentionally asymmetric: be generous on the LOWER end
+# (a 12-year-old who looks 13 is fine) but tight on the UPPER end. The
+# whole point of the gate is to refuse non-adolescent users, so we'd
+# rather false-refuse a 19-year-old college freshman than false-accept
+# a 25-year-old.
 _AGE_GATE_LOWER_CUSHION = 1.0
-_AGE_GATE_UPPER_CUSHION = 2.0
+_AGE_GATE_UPPER_CUSHION = 0.5
 # Multi-task model output keys (must match keras_models.build_age_estimator_model)
 _AGE_YEARS_KEY = "age_years"
 _AGE_BAND_KEY = "age_band"
-# Softmax band index that means "in 13-19". Boundaries: 0=under13, 1=in_band, 2=over19.
+# Softmax band index: 0=under13, 1=in_band, 2=over19
+_BAND_UNDER = 0
 _IN_BAND_INDEX = 1
-# Confidence threshold for trusting the band classifier over the regression head.
-_BAND_PROB_THRESHOLD = 0.55
+_BAND_OVER = 2
 
 _DEFAULT_CHECKPOINT = "backend/ml/checkpoints/adolescent/age_estimator.keras"
 _MODEL_PATH_ENV = "ADOLESCENT_AGE_GATE_PATH"
@@ -188,24 +193,38 @@ def evaluate(frame_data_urls: List[str]) -> AgeGateDecision:
         band_probs = raw[_AGE_BAND_KEY]                  # (N, 3)
         mean_band = band_probs.mean(axis=0)              # (3,)
         in_band_prob = float(mean_band[_IN_BAND_INDEX])
+        over_prob = float(mean_band[_BAND_OVER])
+        under_prob = float(mean_band[_BAND_UNDER])
         est_age = float(np.mean(age_preds))
-        std = float(np.std(age_preds))
-        confidence = max(0.0, min(1.0, in_band_prob))
-        # Prefer the band classifier when it's confident; fall back to
-        # the regression band when it isn't.
-        if in_band_prob >= _BAND_PROB_THRESHOLD:
-            band = int(np.argmax(mean_band))
-            if band == _IN_BAND_INDEX:
-                return AgeGateDecision(True, est_age, confidence, "ok", _issue_token())
-            reason = "out_of_band_young" if band == 0 else "out_of_band_old"
-            return AgeGateDecision(False, est_age, confidence, reason, None)
-        # Low classifier confidence → use regression with cushion.
-    else:
-        # Legacy / single-task model: regression only.
-        age_preds = np.asarray(raw).reshape(-1)
-        est_age = float(np.mean(age_preds))
-        std = float(np.std(age_preds))
-        confidence = max(0.0, min(1.0, 1.0 - (std / 3.0)))
+        confidence = max(0.0, min(1.0, max(in_band_prob, over_prob, under_prob)))
+
+        # Strict decision rule:
+        #   - If `over19` is the top class OR has >= 25% probability,
+        #     refuse. This catches the case where a 26-year-old gets
+        #     band_probs = (0.05, 0.45, 0.50) — under v1 logic that
+        #     fell to regression-with-cushion and could pass; under the
+        #     new rule the >=25% over_prob alone refuses.
+        #   - If `under13` is top class OR has >= 30% prob, refuse.
+        #   - Otherwise check the regression age against the tight upper
+        #     cushion (19.5) before passing.
+        if over_prob >= 0.25 or int(np.argmax(mean_band)) == _BAND_OVER:
+            return AgeGateDecision(False, est_age, confidence, "out_of_band_old", None)
+        if under_prob >= 0.30 or int(np.argmax(mean_band)) == _BAND_UNDER:
+            return AgeGateDecision(False, est_age, confidence, "out_of_band_young", None)
+        # `in_band` is the top class with adequate confidence — still
+        # validate against the regression to catch edge cases where the
+        # classifier was on the fence but regression has a clear signal.
+        if est_age > _AGE_GATE_MAX + _AGE_GATE_UPPER_CUSHION:
+            return AgeGateDecision(False, est_age, confidence, "out_of_band_old", None)
+        if est_age < _AGE_GATE_MIN - _AGE_GATE_LOWER_CUSHION:
+            return AgeGateDecision(False, est_age, confidence, "out_of_band_young", None)
+        return AgeGateDecision(True, est_age, confidence, "ok", _issue_token())
+
+    # Legacy / single-task model: regression only with cushion.
+    age_preds = np.asarray(raw).reshape(-1)
+    est_age = float(np.mean(age_preds))
+    std = float(np.std(age_preds))
+    confidence = max(0.0, min(1.0, 1.0 - (std / 3.0)))
 
     low = _AGE_GATE_MIN - _AGE_GATE_LOWER_CUSHION
     high = _AGE_GATE_MAX + _AGE_GATE_UPPER_CUSHION
