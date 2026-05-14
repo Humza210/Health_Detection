@@ -29,7 +29,7 @@ from typing import Dict, List, Optional
 log = logging.getLogger(__name__)
 
 _INPUT_SIZE = 96
-_DEFAULT_CHECKPOINT = "backend/ml/checkpoints/adolescent/face_construct.keras"
+_DEFAULT_CHECKPOINT = "ml/checkpoints/adolescent/face_construct.keras"
 _MODEL_PATH_ENV = "ADOLESCENT_FACE_MODEL_PATH"
 
 # Must stay in sync with ml/adolescent/keras_models.py::CONSTRUCTS.
