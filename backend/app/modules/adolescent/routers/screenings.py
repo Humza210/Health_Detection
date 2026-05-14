@@ -30,9 +30,12 @@ from ..schemas.screening import (
     AdolescentScreeningFinalise,
     AdolescentScreeningList,
     AdolescentScreeningListItem,
+    AgeGateRequest,
+    AgeGateResponse,
     FramePrediction,
     VoiceClipResult,
 )
+from ..services import age_gate
 from ..services.face_temporal import analyse_face_sequence
 from ..services.result_composer import compose
 from ..services.screening_repo import ScreeningRepository
@@ -41,6 +44,31 @@ from ..services.voice_paralinguistic import analyse_voice_clip
 router = APIRouter(prefix="/screenings", tags=["adolescent"])
 
 _MAX_FRAMES = 1200  # 10 min @ 0.5 Hz with margin
+
+
+@router.post("/age-gate", response_model=AgeGateResponse)
+async def run_age_gate(
+    payload: AgeGateRequest,
+    user_id: str = Depends(get_current_user_id),
+) -> AgeGateResponse:
+    """Pre-flight age check. The Adolescent module is calibrated for
+    13-18; sessions for users outside that band are refused at the
+    door rather than scored against an out-of-distribution profile.
+
+    Returns 200 with `pass=true` + a token on success, or 200 with
+    `pass=false` + a refusal `reason` on failure. The frontend uses
+    the reason to render an age-appropriate refusal message. The
+    token must be included in the body of POST /screenings."""
+    decision = age_gate.evaluate(payload.frames)
+    return AgeGateResponse(
+        **{
+            "pass": decision.pass_,
+            "estimated_age": round(decision.estimated_age, 1),
+            "confidence": round(decision.confidence, 3),
+            "reason": decision.reason,
+            "token": decision.token,
+        }
+    )
 
 
 def _to_response(d: dict) -> AdolescentScreening:
@@ -75,6 +103,12 @@ async def create_screening(
             status.HTTP_403_FORBIDDEN,
             "All three consents (guardian, student, counselor) are required "
             "before an adolescent screening can begin.",
+        )
+    if not age_gate.consume_token(payload.age_gate_token):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Age gate not passed. Run POST /screenings/age-gate first and "
+            "include the returned token in the create-screening payload.",
         )
     repo = ScreeningRepository()
     doc = await repo.create(
