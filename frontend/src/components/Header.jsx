@@ -23,6 +23,9 @@ export default function Header() {
             <NavLink to="/telehealth/clients" className={({ isActive }) => (isActive ? 'active' : undefined)}>
               Clients
             </NavLink>
+            <NavLink to="/adolescent/screenings" className={({ isActive }) => (isActive ? 'active' : undefined)}>
+              Adolescent
+            </NavLink>
           </>
         )}
         <NavLink to="/about" className={({ isActive }) => (isActive ? 'active' : undefined)}>

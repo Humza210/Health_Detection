@@ -9,26 +9,11 @@
  * Adding a new module is one line: import it and append the entry.
  */
 import TelehealthModule, { moduleMeta as telehealthMeta } from './telehealth';
+import AdolescentModule, { moduleMeta as adolescentMeta } from './adolescent';
 
 export const MODULES = [
   { ...telehealthMeta, component: TelehealthModule, status: 'live' },
-  // Slot reserved for upcoming modules — keep entries here so the
-  // landing page can show "coming soon" tiles.
-  {
-    id: 'adolescent',
-    name: 'Adolescent',
-    tagline:
-      'Detecting facial and vocal signals of stress, anxiety, and isolation '
-      + 'in high-school students.',
-    description:
-      'A multimodal model — facial-expression CNN + voice-paralinguistic '
-      + 'LSTM — built from scratch to surface what adolescents are dealing '
-      + 'with: social anxiety, school stress, withdrawal, peer-conflict '
-      + 'patterns. School-counselor facing; consent + FERPA-aware.',
-    audience: 'School counselors and adolescent mental-health providers',
-    path: '/adolescent',
-    status: 'planned',
-  },
+  { ...adolescentMeta, component: AdolescentModule, status: 'live' },
   {
     id: 'eeg_adhd',
     name: 'Cortex (EEG · ADHD)',

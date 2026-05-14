@@ -22,23 +22,22 @@ from pymongo.errors import PyMongoError
 
 from .config import get_settings
 from .database import close_mongo_connection, connect_to_mongo
+from .modules.adolescent import AdolescentModule
 from .modules.telehealth import TelehealthModule
 from .routers import auth, health
 
 log = logging.getLogger("tessera")
 
 PLATFORM_NAME = "Tessera"
-PLATFORM_VERSION = "0.2.0"
+PLATFORM_VERSION = "0.3.0"
 
 # Registry of platform modules. Each entry is a (id, factory) pair —
 # the factory is called once at app construction and the resulting
 # module is mounted via `module.mount(app, api_prefix=...)`.
-# Add a new module here when one ships:
-#
-#     ("adolescent", AdolescentModule),
-#     ("eeg_adhd", EegAdhdModule),
+# Add a new module here when one ships.
 _MODULE_FACTORIES = (
     ("telehealth", TelehealthModule),
+    ("adolescent", AdolescentModule),
 )
 
 
