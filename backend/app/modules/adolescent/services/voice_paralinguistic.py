@@ -21,11 +21,18 @@ trained model lands.
 """
 from __future__ import annotations
 
+import io
+import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Dict, Optional
 
+import numpy as np
+
 from ....services.transcriber import TranscriberError, transcribe_audio
+from .audio_features import HAS_NATIVE, extract_log_mel
+
+log = logging.getLogger(__name__)
 
 _HESITATION_TOKENS = {"um", "uh", "uhh", "umm", "er", "erm", "hmm", "like"}
 
@@ -36,6 +43,13 @@ class VoiceParalinguisticOutput:
     transcript: str
     features: Dict[str, float]
     construct_scores: Dict[str, float]
+    # Phase B-1 additions — surface the audio-feature provenance so the
+    # frontend can show "computed via C++ kernel" vs "NumPy fallback"
+    # and a downstream CNN-LSTM head can swap in without re-uploading
+    # the audio.
+    feature_backend: str = "stub"
+    log_mel_shape: tuple = field(default_factory=tuple)
+    log_mel_summary: Dict[str, float] = field(default_factory=dict)
 
 
 def _proxy_features(transcript: str, duration_sec: float) -> Dict[str, float]:
@@ -96,11 +110,66 @@ def _features_to_constructs(features: Dict[str, float]) -> Dict[str, float]:
     }
 
 
-def analyse_voice_clip(audio_bytes: bytes) -> Optional[VoiceParalinguisticOutput]:
-    """Run the voice clip through STT + paralinguistic proxies.
+def _decode_pcm(audio_bytes: bytes, target_sr: int = 16000) -> Optional[np.ndarray]:
+    """Decode arbitrary audio bytes to a mono float32 PCM array at
+    `target_sr`. Returns None when the decoder is unavailable or fails;
+    voice_paralinguistic falls back to text-only proxies in that case.
 
-    Returns None if transcription is unavailable on this deployment
-    (typically because ENABLE_TRANSCRIPTION=false on a small instance).
+    Uses `soundfile` (libsndfile) for WAV/FLAC/OGG and resamples to
+    `target_sr` via linear interpolation. For webm/opus uploads from
+    MediaRecorder, soundfile may not handle the container; in that case
+    we silently skip the log-mel path and keep the text-based proxies.
+    """
+    try:
+        import soundfile as sf  # type: ignore
+    except Exception:  # noqa: BLE001
+        return None
+    try:
+        data, sr = sf.read(io.BytesIO(audio_bytes), dtype="float32", always_2d=False)
+    except Exception as exc:  # noqa: BLE001
+        log.debug("soundfile decode failed: %s", exc)
+        return None
+    if data.ndim > 1:
+        data = data.mean(axis=1)
+    if sr != target_sr and len(data) > 0:
+        # cheap linear resample — accuracy is fine for paralinguistic
+        # features at 16 kHz; the model handles minor pitch drift.
+        new_n = int(round(len(data) * target_sr / sr))
+        if new_n <= 1:
+            return None
+        old_x = np.linspace(0, 1, len(data), dtype=np.float32)
+        new_x = np.linspace(0, 1, new_n, dtype=np.float32)
+        data = np.interp(new_x, old_x, data).astype(np.float32)
+    return np.asarray(data, dtype=np.float32)
+
+
+def _log_mel_summary(log_mel: np.ndarray) -> Dict[str, float]:
+    """Cheap scalar summaries of the spectrogram. The CNN-LSTM head
+    (Phase B-3) will consume the full [n_mels, n_frames] tensor; these
+    summaries are surfaced now so the counselor UI has something
+    concrete to render and so unit tests can assert the pipeline ran."""
+    if log_mel.size == 0:
+        return {"mean": 0.0, "std": 0.0, "low_band_mean": 0.0, "high_band_mean": 0.0}
+    mean = float(log_mel.mean())
+    std = float(log_mel.std())
+    n_mels = log_mel.shape[0]
+    cut = max(1, n_mels // 3)
+    low = float(log_mel[:cut].mean())
+    high = float(log_mel[-cut:].mean())
+    return {"mean": mean, "std": std, "low_band_mean": low, "high_band_mean": high}
+
+
+def analyse_voice_clip(audio_bytes: bytes) -> Optional[VoiceParalinguisticOutput]:
+    """Run the voice clip through STT + (when available) the native
+    log-mel extractor + paralinguistic proxies.
+
+    Phase B-1 wires in the agile_audio C++ kernel for spectrogram
+    extraction; the trained CNN-LSTM that consumes the spectrogram
+    arrives in Phase B-3. Until then, the text-based proxies remain the
+    construct projector, but the spectrogram is computed + summarised so
+    we can sanity-check the audio path end-to-end on production.
+
+    Returns None if transcription is unavailable on this deployment.
     """
     try:
         result = transcribe_audio(audio_bytes)
@@ -109,9 +178,26 @@ def analyse_voice_clip(audio_bytes: bytes) -> Optional[VoiceParalinguisticOutput
     transcript = " ".join(s.text for s in result.segments).strip()
     features = _proxy_features(transcript, result.duration_sec)
     constructs = _features_to_constructs(features)
+
+    feature_backend = "stub"
+    log_mel_shape: tuple = ()
+    log_mel_summary: Dict[str, float] = {}
+    pcm = _decode_pcm(audio_bytes)
+    if pcm is not None and len(pcm) > 0:
+        try:
+            log_mel = extract_log_mel(pcm, sample_rate=16000, n_mels=64)
+            log_mel_shape = tuple(log_mel.shape)
+            log_mel_summary = _log_mel_summary(log_mel)
+            feature_backend = "agile_audio (C++)" if HAS_NATIVE else "numpy_fallback"
+        except Exception as exc:  # noqa: BLE001
+            log.warning("log-mel extraction failed: %s", exc)
+
     return VoiceParalinguisticOutput(
         duration_sec=result.duration_sec,
         transcript=transcript,
         features=features,
         construct_scores=constructs,
+        feature_backend=feature_backend,
+        log_mel_shape=log_mel_shape,
+        log_mel_summary=log_mel_summary,
     )
