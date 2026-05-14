@@ -41,12 +41,38 @@ _MODULE_FACTORIES = (
 )
 
 
+async def _warm_adolescent_models() -> None:
+    """Eagerly load the three Adolescent Keras checkpoints in a worker
+    thread on startup. Without this, the FIRST user request after a
+    deploy pays ~10s of TensorFlow cold-start + 3 × model loads, which
+    blows past DO's 30s gateway timeout and surfaces as 504s for the
+    user — especially on the voice endpoint where Whisper also runs."""
+    import asyncio
+    import logging
+    log = logging.getLogger("adolescent.warmup")
+
+    def _load_all():
+        try:
+            from .modules.adolescent.services import age_gate, face_construct_keras, voice_construct_keras
+            age_gate._load()
+            face_construct_keras._load()
+            voice_construct_keras._load()
+            log.info("adolescent: warmed face_construct, age_estimator, voice_construct")
+        except Exception as exc:  # noqa: BLE001
+            log.warning("adolescent warmup failed (will lazy-load on first request): %s", exc)
+
+    # Run in a worker thread so the event loop isn't blocked while TF
+    # imports + loads the 3 .keras files (~10s combined on CPU).
+    asyncio.get_event_loop().run_in_executor(None, _load_all)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
     logging.basicConfig(level=settings.log_level)
     if settings.app_env != "test":
         await connect_to_mongo()
+        await _warm_adolescent_models()
     yield
     if settings.app_env != "test":
         await close_mongo_connection()
