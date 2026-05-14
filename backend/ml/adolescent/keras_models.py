@@ -220,15 +220,14 @@ def _voice_augmentation_block():
             import tensorflow as tf  # noqa: WPS433
             if not training:
                 return x
-            shape = tf.shape(x)
-            B, F, T, C = shape[0], shape[1], shape[2], shape[3]
+            # Use broadcasting against tf.range instead of dynamic Fill
+            # ops so XLA can compile this on accelerators.
+            F = tf.shape(x)[1]
             w = tf.random.uniform((), 0, self.max_width + 1, dtype=tf.int32)
             start = tf.random.uniform((), 0, tf.maximum(1, F - w), dtype=tf.int32)
-            mask = tf.concat([
-                tf.ones((start, 1), tf.float32),
-                tf.zeros((w, 1), tf.float32),
-                tf.ones((F - start - w, 1), tf.float32),
-            ], axis=0)
+            idx = tf.range(F)
+            keep = tf.logical_or(idx < start, idx >= start + w)
+            mask = tf.cast(keep, x.dtype)
             return x * tf.reshape(mask, (1, F, 1, 1))
 
     class TimeMask(layers.Layer):
@@ -240,15 +239,12 @@ def _voice_augmentation_block():
             import tensorflow as tf  # noqa: WPS433
             if not training:
                 return x
-            shape = tf.shape(x)
-            B, F, T, C = shape[0], shape[1], shape[2], shape[3]
+            T = tf.shape(x)[2]
             w = tf.random.uniform((), 0, self.max_width + 1, dtype=tf.int32)
             start = tf.random.uniform((), 0, tf.maximum(1, T - w), dtype=tf.int32)
-            mask = tf.concat([
-                tf.ones((1, start), tf.float32),
-                tf.zeros((1, w), tf.float32),
-                tf.ones((1, T - start - w), tf.float32),
-            ], axis=1)
+            idx = tf.range(T)
+            keep = tf.logical_or(idx < start, idx >= start + w)
+            mask = tf.cast(keep, x.dtype)
             return x * tf.reshape(mask, (1, 1, T, 1))
 
     return models.Sequential([FreqMask(8), TimeMask(16)], name="spec_augmentation")
