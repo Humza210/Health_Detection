@@ -38,11 +38,18 @@ log = logging.getLogger(__name__)
 # Match the constants in ml/adolescent/keras_models.py — duplicated here
 # so the backend doesn't import the training-time module (which imports
 # tensorflow.keras eagerly).
-_INPUT_SIZE = 64
+_INPUT_SIZE = 96
 _AGE_GATE_MIN = 13.0
 _AGE_GATE_MAX = 19.0
 _AGE_GATE_LOWER_CUSHION = 1.0
 _AGE_GATE_UPPER_CUSHION = 2.0
+# Multi-task model output keys (must match keras_models.build_age_estimator_model)
+_AGE_YEARS_KEY = "age_years"
+_AGE_BAND_KEY = "age_band"
+# Softmax band index that means "in 13-19". Boundaries: 0=under13, 1=in_band, 2=over19.
+_IN_BAND_INDEX = 1
+# Confidence threshold for trusting the band classifier over the regression head.
+_BAND_PROB_THRESHOLD = 0.55
 
 _DEFAULT_CHECKPOINT = "backend/ml/checkpoints/adolescent/age_estimator.keras"
 _MODEL_PATH_ENV = "ADOLESCENT_AGE_GATE_PATH"
@@ -170,12 +177,35 @@ def evaluate(frame_data_urls: List[str]) -> AgeGateDecision:
         return AgeGateDecision(False, -1.0, 0.0, "no_face", None)
 
     import numpy as np  # noqa: WPS433
-    preds = model.predict(batch, verbose=0).reshape(-1)
-    est_age = float(np.mean(preds))
-    std = float(np.std(preds))
-    # Confidence proxy: tighter inter-frame agreement = higher conf.
-    # std ~ 1.5 maps to 0.5; std ~ 0 maps to ~1.0.
-    confidence = max(0.0, min(1.0, 1.0 - (std / 3.0)))
+    raw = model.predict(batch, verbose=0)
+
+    # The production multi-task model returns a dict {age_years, age_band};
+    # older single-task checkpoints return a plain array of regression
+    # outputs. Handle both — the gate stays operational across model
+    # generations.
+    if isinstance(raw, dict) and _AGE_YEARS_KEY in raw and _AGE_BAND_KEY in raw:
+        age_preds = raw[_AGE_YEARS_KEY].reshape(-1)
+        band_probs = raw[_AGE_BAND_KEY]                  # (N, 3)
+        mean_band = band_probs.mean(axis=0)              # (3,)
+        in_band_prob = float(mean_band[_IN_BAND_INDEX])
+        est_age = float(np.mean(age_preds))
+        std = float(np.std(age_preds))
+        confidence = max(0.0, min(1.0, in_band_prob))
+        # Prefer the band classifier when it's confident; fall back to
+        # the regression band when it isn't.
+        if in_band_prob >= _BAND_PROB_THRESHOLD:
+            band = int(np.argmax(mean_band))
+            if band == _IN_BAND_INDEX:
+                return AgeGateDecision(True, est_age, confidence, "ok", _issue_token())
+            reason = "out_of_band_young" if band == 0 else "out_of_band_old"
+            return AgeGateDecision(False, est_age, confidence, reason, None)
+        # Low classifier confidence → use regression with cushion.
+    else:
+        # Legacy / single-task model: regression only.
+        age_preds = np.asarray(raw).reshape(-1)
+        est_age = float(np.mean(age_preds))
+        std = float(np.std(age_preds))
+        confidence = max(0.0, min(1.0, 1.0 - (std / 3.0)))
 
     low = _AGE_GATE_MIN - _AGE_GATE_LOWER_CUSHION
     high = _AGE_GATE_MAX + _AGE_GATE_UPPER_CUSHION
