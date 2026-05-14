@@ -32,6 +32,8 @@ async function request(path, { method = 'GET', body, isForm = false } = {}) {
 }
 
 export const adolescent = {
+  runAgeGate: (frames) =>
+    request('/screenings/age-gate', { method: 'POST', body: { frames } }),
   createScreening: (payload) => request('/screenings', { method: 'POST', body: payload }),
   listScreenings: (limit = 50, skip = 0) =>
     request(`/screenings?limit=${limit}&skip=${skip}`),

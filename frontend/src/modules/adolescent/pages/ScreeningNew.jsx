@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Webcam from 'react-webcam';
+import AdolescentAgeGate from '../components/AdolescentAgeGate';
 import AdolescentConsent from '../components/AdolescentConsent';
 import { adolescent } from '../api';
 
@@ -43,6 +44,7 @@ function dataUrlToBlob(dataUrl) { return fetch(dataUrl).then((r) => r.blob()); }
  * Counselor-facilitated adolescent screening.
  *
  * Phases:
+ *   age_gate  → pre-flight face-age check; refuses sessions outside 13-18
  *   setup     → consent + student info form
  *   capturing → webcam frames sampled every 2s; voice prompts recorded
  *               one at a time and uploaded between prompts
@@ -56,7 +58,8 @@ export default function ScreeningNew() {
   const recordingRef = useRef(false);
   const screeningIdRef = useRef(null);
 
-  const [phase, setPhase] = useState('setup');
+  const [phase, setPhase] = useState('age_gate');
+  const [ageGateToken, setAgeGateToken] = useState(null);
   const [studentPseudonym, setStudentPseudonym] = useState('');
   const [gradeLevel, setGradeLevel] = useState('');
   const [notes, setNotes] = useState('');
@@ -112,11 +115,17 @@ export default function ScreeningNew() {
     }
     setError(null);
     try {
+      if (!ageGateToken) {
+        setError('Age check is required before opening a screening.');
+        setPhase('age_gate');
+        return;
+      }
       const created = await adolescent.createScreening({
         student_pseudonym: studentPseudonym.trim(),
         grade_level: gradeLevel ? Number(gradeLevel) : null,
         consent,
         notes: notes || null,
+        age_gate_token: ageGateToken,
       });
       screeningIdRef.current = created.id;
       setScreening(created);
@@ -235,6 +244,16 @@ export default function ScreeningNew() {
           <span className="risk-sev passive">Awaiting finalisation</span>
         )}
       </div>
+
+      {phase === 'age_gate' && (
+        <AdolescentAgeGate
+          onPass={(token) => {
+            setAgeGateToken(token);
+            setPhase('setup');
+            setError(null);
+          }}
+        />
+      )}
 
       {phase === 'setup' && (
         <>

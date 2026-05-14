@@ -49,6 +49,35 @@ class AdolescentScreeningCreate(BaseModel):
     grade_level: Optional[int] = Field(default=None, ge=6, le=12)
     consent: AdolescentConsent
     notes: Optional[str] = Field(default=None, max_length=2000)
+    age_gate_token: str = Field(
+        min_length=1,
+        description="Single-use token from POST /screenings/age-gate. "
+                    "Required because the Adolescent module is calibrated for "
+                    "students 13-18 only; sessions can't be opened without "
+                    "passing the age check.",
+    )
+
+
+class AgeGateRequest(BaseModel):
+    """Pre-flight age check. The frontend captures 6-8 webcam frames as
+    `data:image/jpeg;base64,...` URLs and posts them here. The server
+    runs the from-scratch face-age estimator (UTKFace-trained) and
+    either issues a short-lived gate-pass token or returns 422 with a
+    refusal reason."""
+    frames: List[str] = Field(min_length=1, max_length=16,
+                              description="data:image/...;base64 frame URLs")
+
+
+class AgeGateResponse(BaseModel):
+    pass_: bool = Field(alias="pass")
+    estimated_age: float
+    confidence: float
+    reason: str
+    token: Optional[str] = None
+
+    class Config:
+        populate_by_name = True
+
 
 
 class FramePrediction(BaseModel):
