@@ -14,14 +14,14 @@ export default function Header() {
       <nav aria-label="Primary">
         {authed && (
           <>
-            <NavLink to="/clients" className={({ isActive }) => (isActive ? 'active' : undefined)}>
-              Clients
+            <NavLink to="/modules" className={({ isActive }) => (isActive ? 'active' : undefined)}>
+              Modules
             </NavLink>
-            <NavLink to="/sessions" className={({ isActive }) => (isActive ? 'active' : undefined)}>
+            <NavLink to="/telehealth/sessions" className={({ isActive }) => (isActive ? 'active' : undefined)}>
               Sessions
             </NavLink>
-            <NavLink to="/detect" className={({ isActive }) => (isActive ? 'active' : undefined)}>
-              Quick check
+            <NavLink to="/telehealth/clients" className={({ isActive }) => (isActive ? 'active' : undefined)}>
+              Clients
             </NavLink>
           </>
         )}

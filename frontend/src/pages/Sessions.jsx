@@ -47,7 +47,7 @@ export default function Sessions() {
           <h2>Sessions</h2>
           <p className="page-sub">Past therapy sessions with affect timeline, transcript, and clinical notes.</p>
         </div>
-        <Link className="primary-btn" to="/sessions/new">+ New session</Link>
+        <Link className="primary-btn" to="/telehealth/sessions/new">+ New session</Link>
       </div>
 
       {loading && <SessionSkeleton />}
@@ -60,7 +60,7 @@ export default function Sessions() {
         <div className="empty-state">
           <h3>No sessions yet</h3>
           <p>Record your first telehealth session to see the emotion timeline, transcript, and risk-language scan here.</p>
-          <Link className="primary-btn" to="/sessions/new" style={{ marginTop: 12 }}>
+          <Link className="primary-btn" to="/telehealth/sessions/new" style={{ marginTop: 12 }}>
             Start your first session →
           </Link>
         </div>
@@ -82,7 +82,7 @@ export default function Sessions() {
             {items.map((s) => (
               <tr key={s.id}>
                 <td>
-                  <Link to={`/sessions/${s.id}`}>{s.label}</Link>
+                  <Link to={`/telehealth/sessions/${s.id}`}>{s.label}</Link>
                 </td>
                 <td>{fmtDate(s.started_at)}</td>
                 <td>{fmtDuration(s.summary.duration_ms)}</td>

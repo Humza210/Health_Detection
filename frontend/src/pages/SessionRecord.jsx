@@ -312,7 +312,7 @@ export default function SessionRecord() {
       // Clear pending state before navigating so the beforeunload guard
       // doesn't fire on the SPA route change.
       setPendingAudio(null);
-      navigate(`/sessions/${saved.id}`);
+      navigate(`/telehealth/sessions/${saved.id}`);
     } catch (e) {
       setError(e.message || 'Failed to save session.');
       // Drop back to review so the user can retry without losing frames.
@@ -382,7 +382,7 @@ export default function SessionRecord() {
       <div className="page-header">
         <div>
           <p className="breadcrumb">
-            <a href="/sessions" onClick={(e) => { e.preventDefault(); navigate('/sessions'); }}>Sessions</a>
+            <a href="/telehealth/sessions" onClick={(e) => { e.preventDefault(); navigate('/telehealth/sessions'); }}>Sessions</a>
             <span className="sep">/</span>
             <span>New</span>
           </p>

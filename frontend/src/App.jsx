@@ -1,17 +1,14 @@
 import React from 'react';
 import { Routes, Route, Link, Navigate } from 'react-router-dom';
+
 import Home from './pages/Home';
-import Detect from './pages/Detect';
 import About from './pages/About';
 import Login from './pages/Login';
-import History from './pages/History';
-import Sessions from './pages/Sessions';
-import SessionRecord from './pages/SessionRecord';
-import SessionDetail from './pages/SessionDetail';
-import Clients from './pages/Clients';
-import ClientDetail from './pages/ClientDetail';
+import Modules from './pages/Modules';
 import Header from './components/Header';
 import Disclaimer from './components/Disclaimer';
+
+import { MODULES } from './modules';
 import { isAuthed } from './api/client';
 
 function RequireAuth({ children }) {
@@ -25,16 +22,26 @@ export default function App() {
       <Disclaimer />
       <main className="app-main">
         <Routes>
+          {/* Platform shell routes */}
           <Route path="/" element={<Home />} />
           <Route path="/login" element={<Login />} />
           <Route path="/about" element={<About />} />
-          <Route path="/detect" element={<RequireAuth><Detect /></RequireAuth>} />
-          <Route path="/history" element={<RequireAuth><History /></RequireAuth>} />
-          <Route path="/clients" element={<RequireAuth><Clients /></RequireAuth>} />
-          <Route path="/clients/:id" element={<RequireAuth><ClientDetail /></RequireAuth>} />
-          <Route path="/sessions" element={<RequireAuth><Sessions /></RequireAuth>} />
-          <Route path="/sessions/new" element={<RequireAuth><SessionRecord /></RequireAuth>} />
-          <Route path="/sessions/:id" element={<RequireAuth><SessionDetail /></RequireAuth>} />
+          <Route path="/modules" element={<RequireAuth><Modules /></RequireAuth>} />
+
+          {/* Mounted modules — each owns everything under its own path. */}
+          {MODULES.filter((m) => m.status === 'live' && m.component).map((m) => {
+            const ModuleApp = m.component;
+            return (
+              <Route
+                key={m.id}
+                path={`${m.path}/*`}
+                element={<RequireAuth><ModuleApp /></RequireAuth>}
+              />
+            );
+          })}
+
+          {/* Anything else → modules directory if signed-in, home otherwise. */}
+          <Route path="*" element={<Navigate to={isAuthed() ? '/modules' : '/'} replace />} />
         </Routes>
       </main>
       <footer className="app-footer">
