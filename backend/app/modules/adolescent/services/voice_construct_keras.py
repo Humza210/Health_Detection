@@ -71,7 +71,10 @@ def _load():
             return None
         try:
             from tensorflow import keras  # noqa: WPS433
-            _model = keras.models.load_model(str(path), compile=False)
+            # safe_mode=False because older v2 checkpoints contain a
+            # Lambda layer for per-clip z-score normalisation. Newer
+            # checkpoints use a registered PerClipZScore layer (safe).
+            _model = keras.models.load_model(str(path), compile=False, safe_mode=False)
             log.info("voice_construct: loaded checkpoint %s", path)
         except Exception as exc:  # noqa: BLE001
             log.warning("voice_construct: failed to load %s: %s", path, exc)
