@@ -21,8 +21,34 @@ Replacement plan (Phase B):
 """
 from __future__ import annotations
 
+import logging
+import os
 from dataclasses import dataclass
-from typing import Dict, Iterable, Mapping
+from pathlib import Path
+from threading import Lock
+from typing import Dict, Iterable, Mapping, Optional
+
+log = logging.getLogger(__name__)
+
+# Optional torch import — we lazy-load it inside the trained-model class
+# so the stub path doesn't pay the torch import cost on every cold start.
+_torch = None
+_AdolescentFaceTemporalNet = None  # type: ignore
+
+
+def _ensure_torch():
+    global _torch, _AdolescentFaceTemporalNet
+    if _torch is not None:
+        return _torch
+    try:
+        import torch  # noqa: F401
+        from ml.adolescent.face_temporal_model import AdolescentFaceTemporalNet
+    except Exception as exc:  # noqa: BLE001
+        log.debug("torch / face_temporal_model not importable: %s", exc)
+        return None
+    _torch = torch
+    _AdolescentFaceTemporalNet = AdolescentFaceTemporalNet
+    return _torch
 
 # Construct weights — which emotions contribute to which construct.
 # Each row sums to 1.0 over emotion classes, hand-tuned by clinical
@@ -102,3 +128,80 @@ def analyse_face_sequence(frames: Iterable[Mapping]) -> FaceTemporalOutput:
         frame_count=len(frames_list),
         face_detected_pct=face_pct,
     )
+
+
+# ---------------------------------------------------------------------
+# Trained-model adapter (Phase B-2). When ADOLESCENT_FACE_MODEL_PATH
+# points at a stage-2 checkpoint produced by ml/adolescent/
+# train_face_temporal.py, this class loads it lazily and exposes
+# `predict_from_crops(crops)` returning per-construct sigmoid scores.
+#
+# The runtime aggregator on /finalise still uses `analyse_face_sequence`
+# (the stub) until a follow-up commit persists raw face crops per
+# screening — at that point the composer will prefer the trained model
+# when one is loaded and fall back to the stub when not.
+# ---------------------------------------------------------------------
+_MODEL_PATH_ENV = "ADOLESCENT_FACE_MODEL_PATH"
+_model_singleton: Optional["TrainedFaceTemporalModel"] = None
+_model_lock = Lock()
+
+
+class TrainedFaceTemporalModel:
+    """Wrapper around the trained AdolescentFaceTemporalNet.
+
+    Designed for inference only — keeps the model in eval() mode on
+    CPU, no autograd. Loads once per process; the singleton is shared
+    across requests.
+    """
+
+    INPUT_SIZE = 64
+    NORMALISE_MEAN = (0.485, 0.456, 0.406)
+    NORMALISE_STD = (0.229, 0.224, 0.225)
+
+    def __init__(self, checkpoint_path: str):
+        torch = _ensure_torch()
+        if torch is None:
+            raise RuntimeError("torch / model package not importable")
+        ckpt = torch.load(checkpoint_path, map_location="cpu")
+        self.constructs = ckpt.get("constructs")
+        net = _AdolescentFaceTemporalNet()
+        sd = ckpt.get("state_dict") or ckpt
+        net.load_state_dict(sd, strict=False)
+        net.eval()
+        self.net = net
+        log.info("loaded face-temporal checkpoint: %s", checkpoint_path)
+
+    def predict_from_crops(self, crops) -> Dict[str, float]:
+        """`crops` is a (T, 3, 64, 64) numpy array (or torch tensor) of
+        already-normalised face crops. Returns a dict {construct: 0..1}."""
+        torch = _ensure_torch()
+        if torch is None:
+            return {}
+        if not torch.is_tensor(crops):
+            crops = torch.as_tensor(crops, dtype=torch.float32)
+        if crops.dim() == 4:
+            crops = crops.unsqueeze(0)   # (1, T, 3, 64, 64)
+        with torch.no_grad():
+            scores = self.net.predict_constructs(crops)[0]
+        return {name: float(scores[i].item()) for i, name in enumerate(self.constructs)}
+
+
+def get_trained_model() -> Optional[TrainedFaceTemporalModel]:
+    """Lazy singleton accessor. Returns None if no checkpoint is
+    configured or loading fails — callers should fall back to
+    `analyse_face_sequence` (the stub) in that case."""
+    global _model_singleton
+    if _model_singleton is not None:
+        return _model_singleton
+    path = os.environ.get(_MODEL_PATH_ENV, "").strip()
+    if not path or not Path(path).is_file():
+        return None
+    with _model_lock:
+        if _model_singleton is not None:
+            return _model_singleton
+        try:
+            _model_singleton = TrainedFaceTemporalModel(path)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("face-temporal checkpoint load failed: %s", exc)
+            return None
+        return _model_singleton
