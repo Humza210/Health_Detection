@@ -37,7 +37,7 @@ export default function ClientDetail() {
     if (!window.confirm('Delete this client? Their session data will remain but become unlinked.')) return;
     try {
       await api.deleteClient(id);
-      navigate('/clients');
+      navigate('/telehealth/clients');
     } catch (e) {
       setError(e.message);
     }
@@ -65,8 +65,8 @@ export default function ClientDetail() {
           )}
         </div>
         <div className="session-actions">
-          <Link to="/clients" className="link-btn">← Clients</Link>
-          <Link to={`/sessions/new?client_id=${id}`} className="primary-btn">+ New session</Link>
+          <Link to="/telehealth/clients" className="link-btn">← Clients</Link>
+          <Link to={`/telehealth/sessions/new?client_id=${id}`} className="primary-btn">+ New session</Link>
           <button type="button" className="danger-btn" onClick={handleDelete}>Delete</button>
         </div>
       </div>
@@ -110,7 +110,7 @@ export default function ClientDetail() {
           <tbody>
             {sessions.map((s) => (
               <tr key={s.id}>
-                <td><Link to={`/sessions/${s.id}`}>{s.label}</Link></td>
+                <td><Link to={`/telehealth/sessions/${s.id}`}>{s.label}</Link></td>
                 <td>{new Date(s.started_at).toLocaleString()}</td>
                 <td>{fmtDuration(s.summary.duration_ms)}</td>
                 <td>{s.summary.dominant_emotion || '—'}</td>

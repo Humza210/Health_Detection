@@ -1,4 +1,15 @@
-"""FastAPI application entrypoint."""
+"""FastAPI application entrypoint for the Tessera platform.
+
+Tessera is a multi-module platform — each module (Telehealth, future
+EEG-ADHD, future Adolescent) is a self-contained subpackage under
+`app.modules.*` that exposes a single mountable class with a
+`mount(app, api_prefix)` method.
+
+This entrypoint owns only the cross-cutting concerns: lifespan
+(MongoDB connect/disconnect), CORS, JSON error mapping, /docs, the
+auth router, and the health probes. Everything domain-specific lives
+inside a module.
+"""
 from __future__ import annotations
 
 import logging
@@ -11,9 +22,24 @@ from pymongo.errors import PyMongoError
 
 from .config import get_settings
 from .database import close_mongo_connection, connect_to_mongo
-from .routers import assessments, auth, clients, health, history, predict, sessions
+from .modules.telehealth import TelehealthModule
+from .routers import auth, health
 
-log = logging.getLogger("agileworld")
+log = logging.getLogger("tessera")
+
+PLATFORM_NAME = "Tessera"
+PLATFORM_VERSION = "0.2.0"
+
+# Registry of platform modules. Each entry is a (id, factory) pair —
+# the factory is called once at app construction and the resulting
+# module is mounted via `module.mount(app, api_prefix=...)`.
+# Add a new module here when one ships:
+#
+#     ("adolescent", AdolescentModule),
+#     ("eeg_adhd", EegAdhdModule),
+_MODULE_FACTORIES = (
+    ("telehealth", TelehealthModule),
+)
 
 
 @asynccontextmanager
@@ -30,11 +56,12 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
-        title="AgileWorld — Mental Health Indicator API",
-        version="0.1.0",
+        title=f"{PLATFORM_NAME} platform API",
+        version=PLATFORM_VERSION,
         description=(
-            "Experimental CNN-based facial indicator detector. NOT a medical "
-            "device. Outputs are for research/education only."
+            f"{PLATFORM_NAME} — multi-module decision-support platform. "
+            "Each module is self-contained under /api/v1/<module>/*. "
+            "Not a medical device. Decision support only."
         ),
         lifespan=lifespan,
     )
@@ -48,19 +75,27 @@ def create_app() -> FastAPI:
     )
 
     api_prefix = "/api/v1"
+    # Cross-cutting routers — live at the platform level, not inside a
+    # module. Auth in particular is shared identity across modules.
     app.include_router(health.router, prefix=api_prefix)
     app.include_router(auth.router, prefix=api_prefix)
-    app.include_router(predict.router, prefix=api_prefix)
-    app.include_router(history.router, prefix=api_prefix)
-    app.include_router(sessions.router, prefix=api_prefix)
-    app.include_router(clients.router, prefix=api_prefix)
-    app.include_router(assessments.router, prefix=api_prefix)
+
+    # Mount each platform module. New modules slot in alongside
+    # Telehealth by appending to _MODULE_FACTORIES above.
+    mounted_modules: list[dict] = []
+    for _module_id, factory in _MODULE_FACTORIES:
+        module = factory()
+        module.mount(app, api_prefix=api_prefix)
+        mounted_modules.append({
+            "id": module.info.id,
+            "name": module.info.name,
+            "tagline": module.info.tagline,
+            "version": module.info.version,
+            "path": f"{api_prefix}/{module.info.id}",
+        })
 
     @app.exception_handler(PyMongoError)
     async def _mongo_exc_handler(request: Request, exc: PyMongoError) -> JSONResponse:
-        # Any Motor/pymongo error in any route becomes a clean 503 JSON instead
-        # of FastAPI's default 500. The frontend can branch on `error` and we
-        # avoid generic gateway 503 pages when the driver hangs.
         log.error(
             "PyMongo error on %s %s: %s: %s",
             request.method, request.url.path, exc.__class__.__name__, exc,
@@ -81,7 +116,18 @@ def create_app() -> FastAPI:
 
     @app.get("/")
     async def root() -> dict:
-        return {"name": "AgileWorld API", "version": "0.1.0", "docs": "/docs"}
+        return {
+            "platform": PLATFORM_NAME,
+            "version": PLATFORM_VERSION,
+            "docs": "/docs",
+            "modules": mounted_modules,
+        }
+
+    @app.get(f"{api_prefix}/_modules")
+    async def list_modules() -> dict:
+        """Module directory — the platform shell uses this to render
+        the module switcher and route the user to the right sub-app."""
+        return {"platform": PLATFORM_NAME, "modules": mounted_modules}
 
     return app
 

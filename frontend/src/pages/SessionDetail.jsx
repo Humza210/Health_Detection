@@ -49,7 +49,7 @@ export default function SessionDetail() {
     setDeleting(true);
     try {
       await api.deleteSession(id);
-      navigate('/sessions');
+      navigate('/telehealth/sessions');
     } catch (e) {
       setError(e.message);
       setDeleting(false);
@@ -59,7 +59,7 @@ export default function SessionDetail() {
   if (loading) {
     return (
       <section className="session-detail">
-        <p className="breadcrumb"><Link to="/sessions">Sessions</Link><span className="sep">/</span><span>Loading…</span></p>
+        <p className="breadcrumb"><Link to="/telehealth/sessions">Sessions</Link><span className="sep">/</span><span>Loading…</span></p>
         <div className="skeleton skeleton-line" style={{ width: '50%', height: 36, marginTop: 12 }} />
         <div className="skeleton skeleton-line" style={{ width: '30%', marginBottom: 24 }} />
         <div className="stat-grid">
@@ -81,7 +81,7 @@ export default function SessionDetail() {
       <div className="session-detail-header">
         <div>
           <p className="breadcrumb">
-            <Link to="/sessions">Sessions</Link>
+            <Link to="/telehealth/sessions">Sessions</Link>
             <span className="sep">/</span>
             <span>{session.label}</span>
           </p>

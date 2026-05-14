@@ -20,7 +20,7 @@ export default function Login() {
         await api.register(email, password, fullName);
       }
       await api.login(email, password);
-      navigate('/sessions');
+      navigate('/modules');
     } catch (err) {
       setError(err.message || 'Authentication failed');
     } finally {

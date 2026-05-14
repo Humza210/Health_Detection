@@ -23,7 +23,7 @@ export default function Home() {
       </p>
 
       <div className="hero-cta">
-        <Link className="primary-btn" to={isAuthed() ? '/sessions/new' : '/login'}>
+        <Link className="primary-btn" to={isAuthed() ? '/telehealth/sessions/new' : '/login'}>
           {isAuthed() ? 'Start a session →' : 'Sign in to start'}
         </Link>
         <Link className="secondary-btn" to="/about">How it works</Link>

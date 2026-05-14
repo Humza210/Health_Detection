@@ -120,7 +120,7 @@ export default function Clients() {
           <tbody>
             {items.map((c) => (
               <tr key={c.id}>
-                <td><Link to={`/clients/${c.id}`}>{c.pseudonym}</Link></td>
+                <td><Link to={`/telehealth/clients/${c.id}`}>{c.pseudonym}</Link></td>
                 <td>
                   {(c.tags || []).map((t) => (
                     <span key={t} className="tag">{t}</span>

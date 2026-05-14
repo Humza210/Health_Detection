@@ -1,3 +1,15 @@
+/**
+ * Tessera platform API client.
+ *
+ * Top-level helpers (auth, request) are platform-wide. Module-specific
+ * endpoints live under `api.<module>` so a future Adolescent / Cortex
+ * module slots in alongside Telehealth without polluting the platform
+ * surface:
+ *
+ *   api.login(...)                ← platform shell
+ *   api.telehealth.createSession(...)
+ *   api.adolescent.startSession(...)   // future
+ */
 const BASE = process.env.REACT_APP_API_BASE_URL || 'http://localhost:8000/api/v1';
 const TOKEN_KEY = 'tessera.token';
 const LEGACY_TOKEN_KEY = 'agileworld.token';
@@ -40,7 +52,8 @@ async function request(path, { method = 'GET', body, headers = {}, isForm = fals
   return res.status === 204 ? null : res.json();
 }
 
-export const api = {
+// --- Platform shell -----------------------------------------------------
+const platform = {
   register: (email, password, fullName) =>
     request('/auth/register', { method: 'POST', body: { email, password, full_name: fullName } }),
   login: async (email, password) => {
@@ -49,44 +62,79 @@ export const api = {
     return data;
   },
   logout: () => setToken(null),
+  listModules: () => request('/_modules'),
+};
+
+// --- Telehealth module -------------------------------------------------
+// Every endpoint here lives under /api/v1/telehealth/* on the backend.
+const TH = '/telehealth';
+const telehealth = {
   predict: (blob) => {
     const form = new FormData();
     form.append('file', blob, 'capture.png');
-    return request('/predict', { method: 'POST', body: form, isForm: true });
+    return request(`${TH}/predict`, { method: 'POST', body: form, isForm: true });
   },
-  history: (limit = 50, skip = 0) =>
-    request(`/history?limit=${limit}&skip=${skip}`),
-  createSession: (payload) =>
-    request('/sessions', { method: 'POST', body: payload }),
+  history: (limit = 50, skip = 0) => request(`${TH}/history?limit=${limit}&skip=${skip}`),
+
+  createSession: (payload) => request(`${TH}/sessions`, { method: 'POST', body: payload }),
   listSessions: (limit = 50, skip = 0, clientId = null) => {
     const q = `limit=${limit}&skip=${skip}` + (clientId ? `&client_id=${clientId}` : '');
-    return request(`/sessions?${q}`);
+    return request(`${TH}/sessions?${q}`);
   },
-  getSession: (id) => request(`/sessions/${id}`),
-  deleteSession: (id) => request(`/sessions/${id}`, { method: 'DELETE' }),
-
-  listClients: () => request('/clients?limit=200'),
-  createClient: (payload) => request('/clients', { method: 'POST', body: payload }),
-  getClient: (id) => request(`/clients/${id}`),
-  updateClient: (id, payload) => request(`/clients/${id}`, { method: 'PATCH', body: payload }),
-  deleteClient: (id) => request(`/clients/${id}`, { method: 'DELETE' }),
-  clientTrend: (id) => request(`/clients/${id}/trend`),
-
-  listAssessments: (clientId) => request(`/assessments?client_id=${clientId}`),
-  createAssessment: (payload) => request('/assessments', { method: 'POST', body: payload }),
-  deleteAssessment: (id) => request(`/assessments/${id}`, { method: 'DELETE' }),
-
-  sessionPdfUrl: (id) => `${BASE}/sessions/${id}/pdf`,
-  generateNoteDraft: (id) =>
-    request(`/sessions/${id}/note-draft`, { method: 'POST' }),
+  getSession: (id) => request(`${TH}/sessions/${id}`),
+  deleteSession: (id) => request(`${TH}/sessions/${id}`, { method: 'DELETE' }),
+  sessionPdfUrl: (id) => `${BASE}${TH}/sessions/${id}/pdf`,
+  generateNoteDraft: (id) => request(`${TH}/sessions/${id}/note-draft`, { method: 'POST' }),
   saveNoteFinal: (id, noteFinal) =>
-    request(`/sessions/${id}/note`, { method: 'PATCH', body: { note_final: noteFinal } }),
+    request(`${TH}/sessions/${id}/note`, { method: 'PATCH', body: { note_final: noteFinal } }),
   transcribeSession: (id, audioBlob) => {
     const form = new FormData();
     form.append('audio', audioBlob, 'session.webm');
-    return request(`/sessions/${id}/transcribe`, { method: 'POST', body: form, isForm: true });
+    return request(`${TH}/sessions/${id}/transcribe`, { method: 'POST', body: form, isForm: true });
   },
-  deleteTranscript: (id) =>
-    request(`/sessions/${id}/transcript`, { method: 'DELETE' }),
-  sessionsConfig: () => request('/sessions/config'),
+  deleteTranscript: (id) => request(`${TH}/sessions/${id}/transcript`, { method: 'DELETE' }),
+  sessionsConfig: () => request(`${TH}/sessions/config`),
+
+  listClients: () => request(`${TH}/clients?limit=200`),
+  createClient: (payload) => request(`${TH}/clients`, { method: 'POST', body: payload }),
+  getClient: (id) => request(`${TH}/clients/${id}`),
+  updateClient: (id, payload) => request(`${TH}/clients/${id}`, { method: 'PATCH', body: payload }),
+  deleteClient: (id) => request(`${TH}/clients/${id}`, { method: 'DELETE' }),
+  clientTrend: (id) => request(`${TH}/clients/${id}/trend`),
+
+  listAssessments: (clientId) => request(`${TH}/assessments?client_id=${clientId}`),
+  createAssessment: (payload) => request(`${TH}/assessments`, { method: 'POST', body: payload }),
+  deleteAssessment: (id) => request(`${TH}/assessments/${id}`, { method: 'DELETE' }),
+};
+
+// Public `api` object — platform-level helpers at the root, modules under
+// their own namespace. Top-level aliases for the most-used telehealth
+// endpoints are kept for one release so existing call sites don't break;
+// new code should reach for `api.telehealth.*` directly.
+export const api = {
+  ...platform,
+  telehealth,
+
+  // Back-compat aliases (telehealth was the only module historically).
+  predict: telehealth.predict,
+  history: telehealth.history,
+  createSession: telehealth.createSession,
+  listSessions: telehealth.listSessions,
+  getSession: telehealth.getSession,
+  deleteSession: telehealth.deleteSession,
+  sessionPdfUrl: telehealth.sessionPdfUrl,
+  generateNoteDraft: telehealth.generateNoteDraft,
+  saveNoteFinal: telehealth.saveNoteFinal,
+  transcribeSession: telehealth.transcribeSession,
+  deleteTranscript: telehealth.deleteTranscript,
+  sessionsConfig: telehealth.sessionsConfig,
+  listClients: telehealth.listClients,
+  createClient: telehealth.createClient,
+  getClient: telehealth.getClient,
+  updateClient: telehealth.updateClient,
+  deleteClient: telehealth.deleteClient,
+  clientTrend: telehealth.clientTrend,
+  listAssessments: telehealth.listAssessments,
+  createAssessment: telehealth.createAssessment,
+  deleteAssessment: telehealth.deleteAssessment,
 };
