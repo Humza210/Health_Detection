@@ -139,21 +139,27 @@ export default function AdolescentAgeGate({ onPass }) {
 }
 
 function RefusalCard({ decision, onRetry }) {
-  // The backend returns a single-number age estimate; we show it as a
-  // ±3y range to communicate uncertainty (model val_MAE was ~5.7y).
-  const renderAgeRange = () => {
+  // Show the model's point estimate (not a ±range). Ranges suggested
+  // the gate was uncertain when in fact the band classifier was
+  // confident — confusing UX. Point estimate + a clear statement of
+  // which band was chosen is more honest.
+  const renderAgeReadout = () => {
     const age = decision.estimated_age;
     if (typeof age !== 'number' || age <= 0) return null;
-    const low = Math.max(1, Math.round(age - 3));
-    const high = Math.round(age + 3);
+    const bandLabel = decision.reason === 'out_of_band_old'
+      ? 'older than 18'
+      : decision.reason === 'out_of_band_young'
+        ? 'younger than 13'
+        : 'outside the 13–18 range';
     return (
       <p className="age-gate-age-readout">
-        <strong>Estimated age range:</strong> {low}–{high} years.
+        <strong>Model estimate:</strong> about {Math.round(age)} years old.<br />
+        Our age classifier placed you as <strong>{bandLabel}</strong>.
         <br />
         <span className="fine-print">
           The model is approximate — face check is not a definitive age
-          determination. If this is wrong, ask your counselor to unlock the
-          session manually.
+          determination. If this is wrong, ask your counselor to unlock
+          the session manually.
         </span>
       </p>
     );
@@ -188,7 +194,7 @@ function RefusalCard({ decision, onRetry }) {
     <div className="age-gate-refused" role="alert">
       <h3>We can&apos;t start this session</h3>
       <p>{message}</p>
-      {decision.reason !== 'no_face' && renderAgeRange()}
+      {decision.reason !== 'no_face' && renderAgeReadout()}
       <button type="button" className="btn secondary" onClick={onRetry}>
         Try the check again
       </button>
