@@ -239,61 +239,45 @@ def evaluate(frame_data_urls: List[str]) -> AgeGateDecision:
         under_prob = float(mean_band[_BAND_UNDER])
         est_age = float(np.mean(age_preds))
         confidence = max(0.0, min(1.0, max(in_band_prob, over_prob, under_prob)))
-        argmax = int(np.argmax(mean_band))
 
-        # Decision rule (calibrated for ~6% false-refuse tolerance):
-        #   - PASS if `in_band` is the top class. Trust the band
-        #     classifier whenever it leans teen. Real teens occasionally
-        #     get borderline probabilities — glasses, low light,
-        #     non-frontal angle — and we'd rather false-pass a college
-        #     freshman than false-refuse a 16-year-old.
-        #   - REFUSE `over19` only when over19 is the top class AND has
-        #     decent confidence (≥ 0.50). Otherwise fall through to the
-        #     regression sanity check below.
-        #   - REFUSE `under13` only when under13 is the top class AND
-        #     has decent confidence (≥ 0.50).
-        #   - REGRESSION SANITY: even if the band classifier says
-        #     in_band but the regression says > 22 or < 10, refuse.
+        # Honest calibration. The age estimator has val_MAE ~5.7 years —
+        # that's intrinsic uncertainty, not solvable by stricter logic.
+        # The gate's job is to filter OBVIOUS adults / children / non-
+        # faces, NOT to be a precision instrument at the 18/19 boundary.
+        #
+        # Decision rule (conservative on refusal):
+        #   - REFUSE only when BOTH the band classifier AND the
+        #     regression agree the user is clearly an adult or child.
+        #   - "Clearly adult" = over_prob >= 0.70 AND est_age > 24
+        #   - "Clearly child" = under_prob >= 0.70 AND est_age < 9
+        #   - Anything in the gray zone (19-24, 9-13, or band classifier
+        #     uncertain) passes. Counselors can manually intervene if a
+        #     specific subject shouldn't have been let in.
         log.info(
-            "age_gate: est_age=%.1f bands=(under=%.2f, in=%.2f, over=%.2f) argmax=%d",
-            est_age, under_prob, in_band_prob, over_prob, argmax,
+            "age_gate: est_age=%.1f bands=(under=%.2f, in=%.2f, over=%.2f)",
+            est_age, under_prob, in_band_prob, over_prob,
         )
 
-        if argmax == _IN_BAND_INDEX:
-            # Teen wins. Quick regression sanity check before pass.
-            if est_age > _AGE_GATE_MAX + 3.0 or est_age < _AGE_GATE_MIN - 2.0:
-                return AgeGateDecision(False, est_age, confidence,
-                                        "out_of_band_old" if est_age > _AGE_GATE_MAX else "out_of_band_young",
-                                        None)
-            return AgeGateDecision(True, est_age, confidence, "ok", _issue_token())
+        clearly_adult = over_prob >= 0.70 and est_age > 24.0
+        clearly_child = under_prob >= 0.70 and est_age < 9.0
 
-        if argmax == _BAND_OVER and over_prob >= 0.50:
+        if clearly_adult:
             return AgeGateDecision(False, est_age, confidence, "out_of_band_old", None)
-        if argmax == _BAND_UNDER and under_prob >= 0.50:
-            return AgeGateDecision(False, est_age, confidence, "out_of_band_young", None)
-
-        # Band classifier was uncertain — fall through to regression
-        # with generous cushion. If regression says > 22, the model
-        # really thinks they're an adult; refuse. Otherwise pass.
-        if est_age > _AGE_GATE_MAX + 3.0:
-            return AgeGateDecision(False, est_age, confidence, "out_of_band_old", None)
-        if est_age < _AGE_GATE_MIN - 2.0:
+        if clearly_child:
             return AgeGateDecision(False, est_age, confidence, "out_of_band_young", None)
         return AgeGateDecision(True, est_age, confidence, "ok", _issue_token())
 
-    # Legacy / single-task model: regression only with cushion.
+    # Legacy / single-task model: regression only. Use the same wide
+    # cushion semantics — refuse only clearly out-of-band ages.
     age_preds = np.asarray(raw).reshape(-1)
     est_age = float(np.mean(age_preds))
     std = float(np.std(age_preds))
     confidence = max(0.0, min(1.0, 1.0 - (std / 3.0)))
 
-    low = _AGE_GATE_MIN - _AGE_GATE_LOWER_CUSHION
-    high = _AGE_GATE_MAX + _AGE_GATE_UPPER_CUSHION
-
-    if est_age < low:
-        return AgeGateDecision(False, est_age, confidence, "out_of_band_young", None)
-    if est_age > high:
+    if est_age > 24.0:
         return AgeGateDecision(False, est_age, confidence, "out_of_band_old", None)
+    if est_age < 9.0:
+        return AgeGateDecision(False, est_age, confidence, "out_of_band_young", None)
     return AgeGateDecision(True, est_age, confidence, "ok", _issue_token())
 
 
