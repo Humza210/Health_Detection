@@ -1018,3 +1018,13 @@ table { border-collapse: collapse; }
 }
 .secondary-btn:hover:not(:disabled) { background: #e0e7ff; }
 .secondary-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.age-gate-age-readout {
+  margin: 12px 0;
+  padding: 10px 12px;
+  background: rgba(99, 102, 241, 0.08);
+  border-left: 3px solid #6366f1;
+  border-radius: 6px;
+  font-size: 14px;
+}
+.age-gate-age-readout strong { color: #312e81; }

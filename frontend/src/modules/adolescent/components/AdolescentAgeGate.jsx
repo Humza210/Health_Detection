@@ -139,26 +139,45 @@ export default function AdolescentAgeGate({ onPass }) {
 }
 
 function RefusalCard({ decision, onRetry }) {
+  // The backend returns a single-number age estimate; we show it as a
+  // ±3y range to communicate uncertainty (model val_MAE was ~5.7y).
+  const renderAgeRange = () => {
+    const age = decision.estimated_age;
+    if (typeof age !== 'number' || age <= 0) return null;
+    const low = Math.max(1, Math.round(age - 3));
+    const high = Math.round(age + 3);
+    return (
+      <p className="age-gate-age-readout">
+        <strong>Estimated age range:</strong> {low}–{high} years.
+        <br />
+        <span className="fine-print">
+          The model is approximate — face check is not a definitive age
+          determination. If this is wrong, ask your counselor to unlock the
+          session manually.
+        </span>
+      </p>
+    );
+  };
+
   const message = (() => {
     switch (decision.reason) {
       case 'out_of_band_young':
         return (
           'This screening is set up for high-school students (13–18). '
-          + 'Based on the face check, you may be younger than that age '
-          + 'range, so we can\'t open a session here. A counselor can '
-          + 'verify your age and unlock it manually if needed.'
+          + 'Based on the face check, you may be younger than that age range.'
         );
       case 'out_of_band_old':
         return (
           'This screening is set up for high-school students (13–18). '
-          + 'Based on the face check, you may be outside that age range, '
-          + 'so we can\'t open a session here. If you\'re demoing the '
-          + 'system to an audience, ask your admin to enable demo mode.'
+          + 'Based on the face check, you may be older than that age range. '
+          + 'If you\'re demoing the system to an audience, ask your admin '
+          + 'to enable demo mode.'
         );
       case 'no_face':
         return (
           'We couldn\'t detect a face clearly. Please make sure your face '
-          + 'is well-lit and centered in the camera, then try again.'
+          + 'is well-lit, centered, and not blocked by an object — then try '
+          + 'the check again.'
         );
       default:
         return 'Age check did not pass. Please contact your counselor.';
@@ -169,6 +188,7 @@ function RefusalCard({ decision, onRetry }) {
     <div className="age-gate-refused" role="alert">
       <h3>We can&apos;t start this session</h3>
       <p>{message}</p>
+      {decision.reason !== 'no_face' && renderAgeRange()}
       <button type="button" className="btn secondary" onClick={onRetry}>
         Try the check again
       </button>
