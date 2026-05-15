@@ -126,6 +126,32 @@ export default function ScreeningNew() {
     }
   }
 
+  async function uploadVoiceWithRetry(id, blob, promptIndex, maxAttempts = 3) {
+    // Backend can briefly go unhealthy mid-session (Whisper STT eats
+    // CPU/RAM, MongoDB write hiccups, etc.). Retry with exponential
+    // backoff before declaring the response lost.
+    let lastError;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        const updated = await adolescent.appendVoice(id, blob);
+        if (attempt > 1) {
+          console.info(`voice prompt ${promptIndex + 1} succeeded on attempt ${attempt}`);
+        }
+        return updated;
+      } catch (e) {
+        lastError = e;
+        console.warn(
+          `voice prompt ${promptIndex + 1} attempt ${attempt}/${maxAttempts} failed: ${e.message}`,
+        );
+        if (attempt < maxAttempts) {
+          // 2s, 4s backoff
+          await new Promise((r) => setTimeout(r, 2000 * attempt));
+        }
+      }
+    }
+    throw lastError;
+  }
+
   async function recordOnePrompt(promptIndex) {
     return new Promise((resolve) => {
       if (!audioStreamRef.current || cycleAbortRef.current) { resolve(); return; }
@@ -147,11 +173,17 @@ export default function ScreeningNew() {
         if (blob.size > 0 && screeningIdRef.current && !cycleAbortRef.current) {
           setVoiceState('uploading');
           try {
-            const updated = await adolescent.appendVoice(screeningIdRef.current, blob);
+            const updated = await uploadVoiceWithRetry(
+              screeningIdRef.current, blob, promptIndex,
+            );
             setScreening(updated);
           } catch (e) {
-            console.warn('voice upload failed:', e.message);
-            setError(`Voice upload failed for question ${promptIndex + 1}: ${e.message}`);
+            console.warn('voice upload exhausted retries:', e.message);
+            setError(
+              `Response for question ${promptIndex + 1} couldn't be saved `
+              + `after 3 attempts (${e.message}). The rest of the session `
+              + `will continue.`,
+            );
           }
         }
         setVoiceState('idle');
