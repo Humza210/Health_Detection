@@ -54,6 +54,7 @@ with whatever the latest training run produced.
 from __future__ import annotations
 
 INPUT_SIZE = 96
+AGE_INPUT_SIZE = 128   # bigger input for age — skin texture matters more
 N_CONSTRUCTS = 8
 
 CONSTRUCTS = (
@@ -161,7 +162,7 @@ def build_face_construct_model(input_size: int = INPUT_SIZE,
     return models.Model(trunk.input, outputs, name="face_construct_v2")
 
 
-def build_age_estimator_model(input_size: int = INPUT_SIZE,
+def build_age_estimator_model(input_size: int = AGE_INPUT_SIZE,
                               include_augmentation: bool = True):
     """Multi-task age head: regression + 3-class band classifier."""
     from tensorflow.keras import layers, models
