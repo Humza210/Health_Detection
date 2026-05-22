@@ -35,9 +35,10 @@ from typing import List, Optional
 
 log = logging.getLogger(__name__)
 
-# Match the constants in ml/adolescent/keras_models.py — duplicated here
-# so the backend doesn't import the training-time module (which imports
-# tensorflow.keras eagerly).
+# Default crop size. The actual size we resize to is read DYNAMICALLY
+# from the loaded model's input shape on first inference — so a 96-input
+# checkpoint stays compatible with a backend that's been bumped for
+# the v2 (128-input) model. See _get_input_size() below.
 _INPUT_SIZE = 96
 _AGE_GATE_MIN = 13.0
 _AGE_GATE_MAX = 19.0
@@ -93,6 +94,20 @@ def _resolve_checkpoint_path() -> Optional[Path]:
     # Fall back to the default committed location.
     p = Path(_DEFAULT_CHECKPOINT)
     return p if p.is_file() else None
+
+
+def _model_input_size() -> int:
+    """Read the loaded model's expected input HxW. Falls back to the
+    default _INPUT_SIZE if the model isn't loaded or shape is dynamic."""
+    if _model is None:
+        return _INPUT_SIZE
+    try:
+        shape = _model.input_shape         # (None, H, W, 3) or (None, H, W, 1)
+        if shape and len(shape) >= 3 and shape[1] is not None:
+            return int(shape[1])
+    except Exception:
+        pass
+    return _INPUT_SIZE
 
 
 def _load_model():
@@ -169,7 +184,8 @@ def _decode_frames(frame_data_urls: List[str]):
 
         # Resize crop to (INPUT_SIZE, INPUT_SIZE) and accumulate.
         face_img = Image.fromarray(cropped)
-        face_img = face_img.resize((_INPUT_SIZE, _INPUT_SIZE), Image.BILINEAR)
+        size = _model_input_size()
+        face_img = face_img.resize((size, size), Image.BILINEAR)
         face_crops.append(np.asarray(face_img, dtype=np.float32))
 
     if not face_crops:
