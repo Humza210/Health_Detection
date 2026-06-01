@@ -17,6 +17,7 @@ from ..schemas.session import (
     SessionCreate,
     SessionListItem,
     SessionListResponse,
+    SessionPatch,
     SessionResponse,
     SessionSummary,
     SessionTranscript,
@@ -51,11 +52,21 @@ async def sessions_config() -> dict:
 @router.post("", response_model=SessionResponse, status_code=status.HTTP_201_CREATED)
 async def create_session(
     payload: SessionCreate,
+    draft: bool = Query(default=False, description="If true, accept an empty frames array for pre-creation by SessionRecord at recording start."),
     user_id: str = Depends(get_current_user_id),
 ) -> SessionResponse:
-    """Persist a completed session. Frames are computed client-side by
-    calling /predict for each captured webcam image, then batched here."""
-    if not payload.frames:
+    """Persist a session. Two modes:
+
+      * Default (?draft=false): the full-session save path. Frames must
+        be non-empty — this is the historical contract used by the
+        review-then-save flow.
+      * Draft (?draft=true): pre-create a session record at recording
+        start so the streaming-risk WebSocket has a target session_id.
+        Frames may be empty; the record is marked is_draft=True and is
+        finalized via PATCH /sessions/{id} when the clinician clicks
+        Save in the review phase.
+    """
+    if not payload.frames and not draft:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "session has no frames")
     if len(payload.frames) > MAX_FRAMES_PER_SESSION:
         raise HTTPException(
@@ -92,7 +103,67 @@ async def create_session(
         summary=summary,
         consent=consent_dict,
     )
+    if draft:
+        await repo.col.update_one(
+            {"_id": saved["_id"]},
+            {"$set": {"is_draft": True}},
+        )
+        saved["is_draft"] = True
 
+    return _to_response(saved)
+
+
+@router.patch("/{session_id}", response_model=SessionResponse)
+async def finalize_session(
+    session_id: str,
+    payload: SessionPatch,
+    user_id: str = Depends(get_current_user_id),
+) -> SessionResponse:
+    """Finalize a draft session created via POST /sessions?draft=true.
+
+    Updates label / notes / frames / ended_at and clears the is_draft
+    flag. Used by SessionRecord's Save action: the session was created
+    at recording start (so the streaming-risk WebSocket had a target
+    session_id); this finalizes the captured data once the clinician
+    has reviewed it.
+
+    Frames must be non-empty if provided (no path to "finalize as
+    empty" exists). Re-runs the summariser over the supplied frames.
+    """
+    repo = SessionRepository()
+    existing = await repo.get(session_id, user_id)
+    if not existing:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "session not found")
+
+    frames_dump: Optional[list] = None
+    summary_dict: Optional[dict] = None
+    if payload.frames is not None:
+        if len(payload.frames) == 0:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "session has no frames")
+        if len(payload.frames) > MAX_FRAMES_PER_SESSION:
+            raise HTTPException(
+                status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                f"too many frames (max {MAX_FRAMES_PER_SESSION})",
+            )
+        frames_dump = [f.model_dump() for f in payload.frames]
+        started_at = existing["started_at"]
+        ended_at = payload.ended_at or existing.get("ended_at") or started_at
+        duration_ms = int((ended_at - started_at).total_seconds() * 1000)
+        if duration_ms < 0:
+            duration_ms = 0
+        summary_dict = summarise(frames_dump, duration_ms=duration_ms)
+
+    saved = await repo.finalize(
+        session_id=session_id,
+        user_id=user_id,
+        label=payload.label,
+        notes=payload.notes,
+        frames=frames_dump,
+        summary=summary_dict,
+        ended_at=payload.ended_at,
+    )
+    if not saved:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "session not found")
     return _to_response(saved)
 
 
@@ -168,6 +239,7 @@ def _to_response(d: dict) -> SessionResponse:
         note_final_at=d.get("note_final_at"),
         transcript=transcript,
         created_at=d["created_at"],
+        is_draft=d.get("is_draft"),
     )
 
 

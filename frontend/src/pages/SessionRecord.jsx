@@ -3,7 +3,11 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import Webcam from 'react-webcam';
 import ConsentGate from '../components/ConsentGate';
 import EmotionTimeline from '../components/EmotionTimeline';
+import StreamingRiskBanner from '../components/StreamingRiskBanner';
 import { api } from '../api/client';
+import { StreamingRiskClient } from '../lib/streamingRisk';
+
+const CHUNK_INTERVAL_MS = 5000;
 
 const SAMPLE_EVERY_MS = 2000;
 const VIDEO_CONSTRAINTS = { width: 480, height: 480, facingMode: 'user' };
@@ -42,6 +46,14 @@ export default function SessionRecord() {
   const audioRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
   const audioStreamRef = useRef(null);
+  // Mid-session risk surveillance: rotating MediaRecorder + WS client.
+  // Driven only when audio is enabled and consent has been attested.
+  const streamingRiskRef = useRef(null);
+  const chunkRecorderRef = useRef(null);
+  const chunkTimerRef = useRef(null);
+  const chunkInFlightRef = useRef(false);
+  const chunkStartSecRef = useRef(0);
+  const liveSessionIdRef = useRef(null);
   // Set true the moment End is clicked. captureOne checks this and
   // refuses to append a frame if the response lands AFTER the session
   // ended — without it, in-flight /predict calls keep streaming new
@@ -77,6 +89,11 @@ export default function SessionRecord() {
   // Captured audio blob held in state across the review phase so handleSave
   // (a separate user click) can upload it after the session record is created.
   const [pendingAudio, setPendingAudio] = useState(null);
+  // Live risk surveillance state.
+  const [liveSessionId, setLiveSessionId] = useState(null);
+  const [streamingHits, setStreamingHits] = useState([]);
+  const [streamingOverall, setStreamingOverall] = useState({ severity: 0, label: 'none' });
+  useEffect(() => { liveSessionIdRef.current = liveSessionId; }, [liveSessionId]);
   // Derived booleans for legacy reads below — keep the surface stable.
   const recording = phase === 'recording';
   const saving = phase === 'saving';
@@ -203,6 +220,103 @@ export default function SessionRecord() {
     });
   }
 
+  // -------- Live risk surveillance: chunked recorder + WS client --------
+
+  function startStreamingRisk(sessionId, sessionStartMs) {
+    if (!audioStreamRef.current) return;
+    const wsClient = new StreamingRiskClient({
+      sessionId,
+      onHit: (msg) => {
+        setStreamingHits((prev) => [...prev, msg]);
+        setStreamingOverall({
+          severity: msg.overall_severity || 0,
+          label: msg.overall_label || 'none',
+        });
+      },
+      onError: (e) => {
+        // WS errors are non-fatal — the post-session batch scan is a
+        // second source of truth. Log only.
+        console.warn('streaming risk WS error:', e);
+      },
+    });
+    wsClient.connect().catch((e) => console.warn('streaming risk connect failed:', e));
+    streamingRiskRef.current = wsClient;
+    chunkStartSecRef.current = 0;
+    scheduleNextChunk(sessionStartMs);
+  }
+
+  function scheduleNextChunk(sessionStartMs) {
+    chunkTimerRef.current = setTimeout(() => {
+      if (!recordingRef.current) return;
+      // Skip this tick if the previous chunk is still transcribing —
+      // prevents a backlog of in-flight requests on slow Whisper days.
+      if (chunkInFlightRef.current) {
+        scheduleNextChunk(sessionStartMs);
+        return;
+      }
+      try {
+        startChunkRecording(sessionStartMs);
+      } catch (e) {
+        console.warn('chunk recorder failed to start:', e);
+      }
+      scheduleNextChunk(sessionStartMs);
+    }, CHUNK_INTERVAL_MS);
+  }
+
+  function startChunkRecording(sessionStartMs) {
+    if (!audioStreamRef.current) return;
+    const mr = new MediaRecorder(audioStreamRef.current, { mimeType: 'audio/webm' });
+    const chunks = [];
+    const chunkStartSec = chunkStartSecRef.current;
+    chunkInFlightRef.current = true;
+    mr.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+    mr.onstop = async () => {
+      const blob = chunks.length > 0 ? new Blob(chunks, { type: 'audio/webm' }) : null;
+      const chunkEndSec = (Date.now() - sessionStartMs) / 1000;
+      chunkStartSecRef.current = chunkEndSec;
+      if (!blob || !liveSessionIdRef.current || !streamingRiskRef.current) {
+        chunkInFlightRef.current = false;
+        return;
+      }
+      try {
+        const result = await api.telehealth.transcribeChunk(liveSessionIdRef.current, blob);
+        const segments = (result && result.segments) || [];
+        for (const seg of segments) {
+          streamingRiskRef.current.sendSegment(
+            seg.text,
+            chunkStartSec + (seg.start || 0),
+            chunkStartSec + (seg.end || 0),
+          );
+        }
+      } catch (e) {
+        console.warn('transcribe-chunk failed (ok, batch scan covers it):', e.message);
+      } finally {
+        chunkInFlightRef.current = false;
+      }
+    };
+    chunkRecorderRef.current = mr;
+    mr.start();
+    // Stop in CHUNK_INTERVAL_MS so the chunk is delimited cleanly.
+    setTimeout(() => {
+      try { if (mr.state !== 'inactive') mr.stop(); } catch (_) {}
+    }, CHUNK_INTERVAL_MS);
+  }
+
+  function stopStreamingRisk() {
+    if (chunkTimerRef.current) {
+      clearTimeout(chunkTimerRef.current);
+      chunkTimerRef.current = null;
+    }
+    if (chunkRecorderRef.current) {
+      try { chunkRecorderRef.current.stop(); } catch (_) {}
+      chunkRecorderRef.current = null;
+    }
+    if (streamingRiskRef.current) {
+      try { streamingRiskRef.current.close(); } catch (_) {}
+      streamingRiskRef.current = null;
+    }
+  }
+
   async function handleStart() {
     const missing = missingPrereqs(consent, audioEnabled, label);
     if (missing.length > 0) {
@@ -211,11 +325,37 @@ export default function SessionRecord() {
     }
     setError(null);
     setFrames([]);
-    setStartedAt(Date.now());
+    setStreamingHits([]);
+    setStreamingOverall({ severity: 0, label: 'none' });
+    const sessionStartMs = Date.now();
+    setStartedAt(sessionStartMs);
     setEndedAt(null);
     setPendingAudio(null);
     endedRef.current = false;
     recordingRef.current = true;
+
+    // Pre-create a draft session so the streaming-risk WebSocket has
+    // a target session_id. Frames are PATCHed in at Save. We do this
+    // ONLY when audio is enabled (no audio == no live transcript ==
+    // nothing for the streaming scanner to scan).
+    if (audioEnabled) {
+      try {
+        const draft = await api.telehealth.createSession({
+          label: label.trim(),
+          notes: notes || null,
+          client_id: clientId || null,
+          consent,
+          started_at: new Date(sessionStartMs).toISOString(),
+          ended_at: new Date(sessionStartMs).toISOString(),
+          frames: [],
+        }, { draft: true });
+        setLiveSessionId(draft.id);
+        liveSessionIdRef.current = draft.id;
+      } catch (e) {
+        console.warn('draft session create failed; surveillance disabled:', e);
+        // Continue without surveillance — batch scan at end is the fallback.
+      }
+    }
 
     // Try audio if enabled, but DON'T block the whole session on audio
     // failure — fall back to video-only and warn. The most common failure
@@ -223,6 +363,9 @@ export default function SessionRecord() {
     if (audioEnabled) {
       try {
         await startAudioCapture();
+        if (liveSessionIdRef.current) {
+          startStreamingRisk(liveSessionIdRef.current, sessionStartMs);
+        }
       } catch (e) {
         console.warn('audio capture failed; continuing video-only:', e);
         setError(
@@ -267,6 +410,11 @@ export default function SessionRecord() {
       ]);
     }
 
+    // Stop the streaming-risk surveillance loop before we tear down the
+    // shared MediaStream — otherwise a chunk recorder mid-flight tries
+    // to read from a stopped track and the WS pushes orphan segments.
+    stopStreamingRisk();
+
     // Stop audio + stash the blob; we'll upload it from handleSave.
     const audioBlob = await stopAudioCapture();
     if (audioBlob) setPendingAudio(audioBlob);
@@ -299,7 +447,19 @@ export default function SessionRecord() {
         ended_at: new Date(endedAt || Date.now()).toISOString(),
         frames: finalFrames,
       };
-      const saved = await api.createSession(payload);
+      // If we pre-created a draft at handleStart for live surveillance,
+      // finalize it. Otherwise (video-only flow or draft create failed)
+      // fall back to the historical POST-on-save path.
+      const saved = liveSessionId
+        ? await api.telehealth.finalizeSession(liveSessionId, {
+            label: payload.label,
+            notes: payload.notes,
+            ended_at: payload.ended_at,
+            frames: finalFrames,
+          })
+        : await api.createSession(payload);
+      setLiveSessionId(null);
+      liveSessionIdRef.current = null;
       // Best-effort transcript upload. Failure here doesn't undo the save
       // — the session detail page exposes a re-transcribe action.
       if (pendingAudio) {
@@ -330,6 +490,16 @@ export default function SessionRecord() {
       `Discard ${frameCount} captured frame${frameCount === 1 ? '' : 's'}? `
       + `This cannot be undone.`,
     )) return;
+    // Tear down the draft session if one was pre-created at handleStart
+    // — otherwise it lingers as an orphaned record. Fire-and-forget;
+    // the user's already in idle by the time DELETE returns.
+    if (liveSessionId) {
+      api.telehealth.deleteSession(liveSessionId).catch(() => {});
+    }
+    setLiveSessionId(null);
+    liveSessionIdRef.current = null;
+    setStreamingHits([]);
+    setStreamingOverall({ severity: 0, label: 'none' });
     setFrames([]);
     framesRef.current = [];
     setStartedAt(null);
@@ -363,6 +533,19 @@ export default function SessionRecord() {
     window.addEventListener('beforeunload', handler);
     return () => window.removeEventListener('beforeunload', handler);
   }, [hasUnsaved]);
+
+  // Component unmount cleanup — close any live WS and stop the chunked
+  // recorder so we don't leak a MediaStream when the user navigates away
+  // mid-session. The draft session record is NOT auto-deleted here (the
+  // user may want to recover it); handleDiscard is the explicit cleanup.
+  useEffect(() => () => {
+    stopStreamingRisk();
+    if (audioStreamRef.current) {
+      try { audioStreamRef.current.getTracks().forEach((t) => t.stop()); } catch (_) {}
+      audioStreamRef.current = null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // tick is referenced so React re-renders the elapsed counter each second
   // while recording. Value itself is unused.
@@ -411,6 +594,12 @@ export default function SessionRecord() {
         audioEnabled={audioEnabled}
         onAudioToggle={setAudioEnabled}
         transcriptionAvailable={transcriptionAvailable}
+      />
+
+      <StreamingRiskBanner
+        hits={streamingHits}
+        overallSeverity={streamingOverall.severity}
+        overallLabel={streamingOverall.label}
       />
 
       <div className="session-form">

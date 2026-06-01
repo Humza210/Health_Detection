@@ -39,6 +39,11 @@ pyahocorasick==2.1.0
 # (RingBuffer, TopKHeap), used by the Adolescent voice-paralinguistic
 # pipeline. Optional at runtime; audio_features.py falls back to NumPy.
 ./cpp_modules_audio
+# Local C++ sliding-window risk densitometer — std::deque-backed
+# O(1)-amortized risk-hit window for mid-session escalation detection.
+# Optional at runtime; services/risk_window.py falls back to a pure
+# Python implementation with identical surface and assertions.
+./cpp_modules_risk
 # Audio I/O — decode .webm / .wav / .ogg uploaded voice prompts to
 # float32 PCM for the spectrogram kernel.
 soundfile==0.12.1

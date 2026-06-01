@@ -112,6 +112,20 @@ class SessionCreate(BaseModel):
     frames: List[SessionFrame]
 
 
+class SessionPatch(BaseModel):
+    """Fields a pre-created draft session can have updated on finalize.
+
+    Used by the pre-create-then-finalize flow that backs live risk
+    surveillance: the session is created at recording start (so the
+    WebSocket has a target session_id) and finalized when the clinician
+    clicks Save in the review phase.
+    """
+    label: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    notes: Optional[str] = Field(default=None, max_length=2000)
+    ended_at: Optional[datetime] = None
+    frames: Optional[List[SessionFrame]] = None
+
+
 class SessionResponse(BaseModel):
     id: str
     user_id: str
@@ -129,6 +143,7 @@ class SessionResponse(BaseModel):
     note_final_at: Optional[datetime] = None
     transcript: Optional[SessionTranscript] = None
     created_at: datetime
+    is_draft: Optional[bool] = None
 
 
 class NoteUpdate(BaseModel):
