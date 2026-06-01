@@ -23,6 +23,7 @@ from pymongo.errors import PyMongoError
 from .config import get_settings
 from .database import close_mongo_connection, connect_to_mongo
 from .modules.adolescent import AdolescentModule
+from .modules.neuro import NeuroModule
 from .modules.telehealth import TelehealthModule
 from .routers import auth, health
 
@@ -38,6 +39,7 @@ PLATFORM_VERSION = "0.3.0"
 _MODULE_FACTORIES = (
     ("telehealth", TelehealthModule),
     ("adolescent", AdolescentModule),
+    ("neuro", NeuroModule),
 )
 
 

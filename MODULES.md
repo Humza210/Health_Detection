@@ -40,6 +40,20 @@ C++ OOP, DSA primitives where they earn their place). Audience: school
 counselors and adolescent mental-health providers. Consent + FERPA /
 COPPA aware.
 
+### `neuro` — Prodromal-Parkinson's screening (multimodal voice + facial hypomimia)
+Phase A.1 of a multimodal early-detection screen for prodromal
+Parkinson's disease. The voice acoustic head (jitter / shimmer / HNR /
+MFCC / PPE) is trained on UCI Sakar + Czech PD Speech corpus; the
+facial-expressivity hypomimia head (Phase A.2) is fine-tuned from the
+Telehealth EfficientNetB0 emotion CNN; the multimodal late-fusion
+composer (Phase A.5) yields an adjunctive PD-risk band routed to a
+neurologist for confirmation. The defensible contribution is *fusion*:
+voice-only PD screening is FDA-cleared (Aural Analytics, acquired by
+Linus Health Mar 2024) but multimodal voice+face is whitespace, and the
+~10-year prodromal diagnostic gap (Schrag, Lancet Neurology 2015) is
+the public-health stake. Adjunctive only — not a diagnosis. Audience:
+primary care + neurology.
+
 ### `cortex` — EEG-based ADHD and brain-abnormality screening
 Time-series signal processing + CNN/RNN over EEG epochs for ADHD
 screening and abnormality flagging. Audience: neurodevelopmental
