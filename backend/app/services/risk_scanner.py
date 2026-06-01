@@ -221,6 +221,11 @@ class RiskHit:
     start: int
     end: int
     context: str           # +/- 60 chars around the match, original casing
+    # Audio timestamp (seconds from session start) of the Whisper segment
+    # that produced this hit. None for batch scans over a flat transcript;
+    # set by StreamingRiskScan.feed() when the caller passes segment timing.
+    segment_start_sec: Optional[float] = None
+    segment_end_sec: Optional[float] = None
 
 
 @dataclass
@@ -364,3 +369,123 @@ def scan(text: str) -> RiskScan:
         overall_severity=overall,
         overall_label=_SEVERITY_LABEL.get(overall, "none"),
     )
+
+
+# --- Streaming scanner ---------------------------------------------------
+# Mid-session safety surveillance. The batch scan() above runs post-session
+# over a complete transcript; this class accepts incremental Whisper
+# segments and emits newly-detected hits as they appear, so the clinician
+# UI can show an inline alert during the call.
+#
+# Correctness invariants:
+#   * Phrases that straddle two segments still match — we rescan a
+#     trailing window of length MAX_PHRASE_LEN on every feed().
+#   * Hits already emitted are never re-emitted (dedup by (start, end)).
+#   * current_scan() returns the same RiskScan that batch scan() would
+#     return over the full accumulated transcript — including the
+#     C-SSRS escalation rule (active + plan/intent → imminent).
+
+# Longest phrase in _LEXICON is ~22 chars ("i'm going to hurt"). Set a
+# safe upper bound: any phrase up to this length is guaranteed to be
+# rescanned across a segment boundary.
+_MAX_PHRASE_LEN = 64
+
+
+class StreamingRiskScan:
+    """Stateful streaming variant of scan().
+
+    Typical use:
+        s = StreamingRiskScan()
+        for seg in whisper_segments:
+            new_hits = s.feed(seg.text, seg.start, seg.end)
+            for h in new_hits:
+                emit_to_clinician(h)
+        final = s.current_scan()
+    """
+
+    def __init__(self) -> None:
+        self._buf: str = ""           # accumulated text, original casing
+        self._seen: set = set()       # (start, end, phrase) already emitted
+        self._all_hits: List[RiskHit] = []
+        self._automaton = _get_automaton()
+
+    @property
+    def transcript(self) -> str:
+        return self._buf
+
+    def feed(
+        self,
+        chunk: str,
+        segment_start_sec: Optional[float] = None,
+        segment_end_sec: Optional[float] = None,
+    ) -> List[RiskHit]:
+        """Append a transcript chunk and return any newly-detected hits.
+
+        `segment_start_sec` / `segment_end_sec` are attached to hits
+        produced from this chunk so the UI can jump to the audio moment.
+        For hits that straddle the boundary (started in a prior chunk),
+        the timing of the chunk that completed the match is used.
+        """
+        if not chunk:
+            return []
+
+        # Determine the rescan window. We scan from a point MAX_PHRASE_LEN
+        # before the new text begins, to catch boundary-straddling phrases.
+        old_len = len(self._buf)
+        scan_start = max(0, old_len - _MAX_PHRASE_LEN)
+        self._buf += chunk
+        suffix_lower = self._buf[scan_start:].lower()
+
+        new_hits: List[RiskHit] = []
+        for end_idx, (phrase, category, severity) in self._automaton.iter(suffix_lower):
+            start_idx = end_idx - len(phrase) + 1
+            # Translate suffix-local offsets back to absolute buffer offsets.
+            abs_start = scan_start + start_idx
+            abs_end = scan_start + end_idx + 1
+            key = (abs_start, abs_end, phrase)
+            if key in self._seen:
+                continue
+            lower_full = self._buf.lower()
+            if not _at_word_boundary(lower_full, abs_start, abs_end):
+                continue
+            ctx_start = max(0, abs_start - 60)
+            ctx_end = min(len(self._buf), abs_end + 60)
+            context = self._buf[ctx_start:ctx_end].replace("\n", " ").strip()
+            hit = RiskHit(
+                phrase=phrase,
+                category=category,
+                severity=severity,
+                start=abs_start,
+                end=abs_end,
+                context=context,
+                segment_start_sec=segment_start_sec,
+                segment_end_sec=segment_end_sec,
+            )
+            self._seen.add(key)
+            self._all_hits.append(hit)
+            new_hits.append(hit)
+        return new_hits
+
+    def current_scan(self) -> RiskScan:
+        """Return the canonical RiskScan over the full accumulated text.
+
+        Equivalent to scan(self.transcript) — applies the same overlap
+        collapse and same C-SSRS escalation rule, so the streaming and
+        batch results stay consistent.
+        """
+        hits = _filter_overlaps(list(self._all_hits))
+        by_category: Dict[str, int] = {}
+        for h in hits:
+            by_category[h.category] = by_category.get(h.category, 0) + 1
+        overall = max((h.severity for h in hits), default=0)
+        cats = set(by_category.keys())
+        if "suicide_active" in cats and ("plan_means" in cats or "intent" in cats):
+            overall = max(overall, 4)
+        if "plan_means" in cats and "intent" in cats:
+            overall = max(overall, 4)
+        return RiskScan(
+            hits=hits,
+            by_category=by_category,
+            overall_severity=overall,
+            overall_label=_SEVERITY_LABEL.get(overall, "none"),
+        )

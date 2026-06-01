@@ -304,6 +304,80 @@ async def transcribe_session(
     return _to_response(saved)
 
 
+@router.post("/{session_id}/transcribe-chunk")
+async def transcribe_chunk(
+    session_id: str,
+    audio: UploadFile = File(...),
+    user_id: str = Depends(get_current_user_id),
+) -> dict:
+    """Lightweight per-chunk transcription for live risk surveillance.
+
+    Differs from POST /transcribe in three ways:
+      * Returns transcript segments directly to the caller as JSON
+        (no persistence to the session record).
+      * Caps each chunk to a small max byte budget — designed for
+        ~5 s windows from the streaming-risk frontend, not whole
+        sessions.
+      * Same consent gate as /transcribe (audio + recording).
+
+    The streaming-risk WebSocket consumes the returned segments and
+    runs them through StreamingRiskScan. The full-session blob from
+    the existing MediaRecorder still goes to /transcribe at session
+    end for the canonical post-session transcript.
+    """
+    settings = get_settings()
+    if not settings.enable_transcription:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "transcription is disabled on this deployment.",
+        )
+
+    repo = SessionRepository()
+    doc = await repo.get(session_id, user_id)
+    if not doc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "session not found")
+
+    consent = doc.get("consent") or {}
+    if not consent.get("audio_consent") or not consent.get("recording_consent"):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "audio transcription requires audio_consent + recording_consent.",
+        )
+
+    if audio.content_type not in {
+        "audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg",
+        "audio/wav", "audio/x-wav", "audio/flac",
+    }:
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "unsupported audio type")
+
+    raw = await audio.read()
+    if not raw:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "empty audio chunk")
+
+    # Cap a single chunk at 4 MB — ~30 s of 16 kHz opus at 96 kbps. The
+    # frontend chunker uses 5 s windows, so this gives 6x headroom.
+    _MAX_CHUNK_BYTES = 4 * 1024 * 1024
+    if len(raw) > _MAX_CHUNK_BYTES:
+        raise HTTPException(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            f"chunk too large (max {_MAX_CHUNK_BYTES // 1024} KB)",
+        )
+
+    try:
+        result = transcribe_audio(raw)
+    except TranscriberError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+
+    return {
+        "language": result.language,
+        "duration_sec": result.duration_sec,
+        "segments": [
+            {"start": s.start, "end": s.end, "text": s.text}
+            for s in result.segments
+        ],
+    }
+
+
 @router.delete("/{session_id}/transcript", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_session_transcript(
     session_id: str,
