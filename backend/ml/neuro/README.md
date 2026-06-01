@@ -8,8 +8,28 @@ Parkinson's-disease screening.
 | File | Purpose |
 |---|---|
 | `keras_models.py` | PD voice head architecture + acoustic feature contract + clinical band collapse. The architecture is multi-task: UPDRS-III item-18 (speech) severity regression **plus** binary PD-probability classifier sharing a small MLP trunk. |
-| `colab_train_pd_voice.ipynb` | End-to-end Colab notebook: downloads UCI Sakar + Czech corpora, extracts the 26-d acoustic feature vector, trains the multi-task head, pushes the checkpoint to a fresh branch. |
+| `colab_train_pd_voice_v2.ipynb` | **Production training notebook (recommended).** Combines 3-5 PD voice corpora (UCI Sakar + UCI Telemonitoring + Italian PVS where available), subject-disjoint 5-fold CV, MLP + XGBoost ensemble, feature-vector augmentation. Documents the Synapse path for mPower (truly large-scale, 150k samples). |
+| `colab_train_pd_voice.ipynb` | v1 — kept as the simpler baseline notebook for quick architecture sanity checks. **Not for production checkpoints** (single 80/20 split, synthetic severity labels, UCI Sakar only → over-fit risk). Use v2. |
 | `README.md` | This document. |
+
+## Use v2, not v1
+
+v2 fixes the four accuracy/honesty issues with v1:
+
+| Concern with v1 | v2 fix |
+|---|---|
+| Tiny dataset (UCI Sakar = 252 samples, ~50 unique subjects) | Combine UCI Sakar + UCI Telemonitoring (~5 875 samples) + Italian PVS → ~6 100 samples |
+| Synthetic severity labels (PD pos → 2.0, neg → 0.0) | Real UPDRS-III motor scores from Telemonitoring (neurologist-rated) |
+| Single 80/20 split — unreliable val metrics | Subject-disjoint 5-fold cross-validation; mean ± std reported |
+| MLP-only — suboptimal on small tabular | MLP + XGBoost ensemble per *Grinsztajn et al. NeurIPS 2022* |
+| No augmentation — memorizes 252 samples | Gaussian noise (σ=0.03) + random feature dropout (p=0.15) |
+
+**Expected v2 metrics** (mean across 5 folds):
+- `val_pd_probability_auc` ≥ **0.90** (vs Sakar 2018 baseline 0.88 — beaten by ensemble)
+- `val_speech_severity_mae` ≤ **0.5** UPDRS-III points
+- Variance across folds reported — gives honest generalization signal
+
+**Runtime**: 8-15 min on CPU (no GPU needed for 30k-param MLP on 6k tabular rows).
 
 ## Architecture
 
@@ -73,10 +93,30 @@ headline number).
 
 1. `Runtime → Change runtime type → CPU` (training is fast; GPU
    wastes a Colab session).
-2. Open `colab_train_pd_voice.ipynb`.
+2. Open **`colab_train_pd_voice_v2.ipynb`** (v1 is kept for
+   reference only).
 3. Run cells in order. Prompts for a GitHub PAT (Contents:
    Read+Write) and kaggle.json.
-4. Cell 12 pushes the trained `.keras` to a fresh branch for review.
+4. Cell 11 pushes the three trained artifacts to a fresh branch
+   for review: the MLP `.keras`, the XGBoost classifier `.json`,
+   and the XGBoost regressor `.json`. The runtime composer
+   (Phase A.5) loads all three and ensembles their predictions.
+
+### Scaling beyond ~6k samples
+
+The combined free corpora cap around 6 100 samples. For
+publication-strength training, request access to **mPower** via
+Synapse (Sage Bionetworks, ~150 000 samples, 800+ subjects). Cell
+12 of v2 documents the workflow:
+
+1. Synapse account: https://www.synapse.org/
+2. Sign the mPower Data Use Agreement: syn4993293
+3. ~1-2 weeks review.
+
+Once authorized, mPower delivers raw `.wav` audio — the next
+iteration extracts the *full* 26-d contract from raw audio via
+`parselmouth-praat` and adds wav2vec2-base fine-tuning as a
+parallel branch. That's the next jump in accuracy.
 
 ## Expected metrics (cell 11 reports)
 
