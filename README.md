@@ -2,11 +2,39 @@
 
 **Clinical signals, surfaced.**
 
-Tessera is a multimodal decision-support layer for telehealth therapy. While
-a session runs, Tessera watches every channel a clinician can't fully
-attend to — facial affect frame-by-frame, the transcript line-by-line, the
-arc of measurable outcomes across weeks of care — and surfaces the signals
-that would otherwise slip past. Decision support, not diagnosis.
+Tessera is a multimodal clinical decision-support **platform**. It started as
+a telehealth-therapy layer and is now a multi-module mosaic — each module a
+self-contained screening surface mounted on a shared platform shell that owns
+identity, infrastructure, and cross-cutting concerns. While a session runs,
+Tessera watches every channel a clinician can't fully attend to — facial
+affect frame-by-frame, the transcript line-by-line, voice acoustics, the arc
+of measurable outcomes across weeks of care — and surfaces the signals that
+would otherwise slip past. Decision support, not diagnosis.
+
+### Modules
+
+| Module | Status | What it screens | Audience |
+|---|---|---|---|
+| **Telehealth** | live | Facial affect, transcript risk-language (C-SSRS), longitudinal outcomes, SOAP notes | Licensed therapists |
+| **Adolescent** | live | Multimodal face + voice screening for social anxiety / stress / withdrawal (bilingual EN + ES) | School counselors |
+| **Neuro** | live (Phase A.4) | Prodromal Parkinson's — voice acoustic ensemble + facial-hypomimia head | Primary care + neurology |
+| **Cortex (EEG)** | planned | EEG-based ADHD + abnormality screening | Neurodevelopmental clinicians |
+
+See [MODULES.md](./MODULES.md) for the module architecture and how a new
+module is wired into the platform shell.
+
+### Research outputs
+
+- **Neuro / Parkinson's voice screening:** a multi-task MLP + XGBoost ensemble
+  over a 26-d acoustic feature contract, trained on three open PD voice
+  corpora (UCI Little, UCI Telemonitoring, Sakar 2018; ~325 unique subjects)
+  achieves **AUC 0.978 ± 0.009 on subject-disjoint 5-fold cross-validation** —
+  beating the Sakar 2018 single-corpus baseline (0.88). Training is fully
+  reproducible from `backend/ml/neuro/colab_train_pd_voice_v2.ipynb`. See
+  [`paper/`](./paper/) for the manuscript.
+- **Streaming risk surveillance:** a stateful Aho-Corasick scanner with a
+  native C++17 sliding-window densitometer detects C-SSRS-aligned risk
+  language *during* a live session, with a mid-session escalation rule.
 
 > **Not a medical device.** Outputs are descriptive measurements: visible
 > affect, literal phrase matches, longitudinal trend. They are decision-
@@ -64,6 +92,26 @@ Each telehealth session in Tessera produces:
 7. **A signed PDF report.** Per-session — affect summary, SOAP note, risk
    table when applicable — for the clinical record.
 
+### Beyond the telehealth session
+
+8. **Live mid-session risk surveillance.** Beyond the post-session scan, a
+   stateful `StreamingRiskScan` (chunk-safe, dedup'd) consumes transcript
+   segments over a WebSocket as they arrive. A native C++17 sliding-window
+   densitometer (`cpp_modules_risk/`, `std::deque` + per-tier counters,
+   O(1) amortized) tracks the *rate* of high-severity hits and emits an
+   escalation event when risk language is accelerating — the "spiraling"
+   pattern a per-hit severity scan can't see.
+9. **Bilingual risk + screening.** The C-SSRS scanner ships English and
+   Spanish lexicons keyed by Whisper-detected language, with mid-stream
+   language switching for code-switching speakers. The Adolescent module's
+   voice prompts are bilingual.
+10. **Prodromal Parkinson's screening (Neuro module).** A voice acoustic
+    ensemble (`POST /api/v1/neuro/screens/voice`, AUC 0.978) plus a
+    facial-hypomimia head (`/screens/face`, dense optical flow over the
+    face crop, after Bandini et al. *Cortex* 2017). The defensible
+    contribution is the *fusion* — voice-only PD screening is already
+    FDA-cleared elsewhere; voice + facial-hypomimia is open whitespace.
+
 ---
 
 ## Architecture
@@ -117,16 +165,25 @@ sure they don't miss the spot.
 ## Tech stack
 
 ### Backend
-- **FastAPI** 0.115 · **Uvicorn** · **Pydantic v2**
+- **FastAPI** 0.115 · **Uvicorn** · **Pydantic v2** · WebSockets (streaming risk)
 - **Motor** (async MongoDB) · **MongoDB Atlas**
-- **TensorFlow-CPU** 2.20 (EfficientNetB0 fine-tuned on FER-2013 + RAF-DB)
-- **OpenCV** 4.10 (YuNet C++ DNN face detector)
-- **pybind11** native C++17 image preprocessing kernel (`cpp_modules/`)
-- **faster-whisper** 1.0 (local CTranslate2-backed Whisper)
-- **pyahocorasick** 2.1 (C-backed Aho-Corasick for the risk scanner)
+- **TensorFlow-CPU** 2.20 (EfficientNetB0 affect CNN; Keras heads for adolescent + neuro)
+- **XGBoost** 2.1 (gradient-boosted PD voice classifier + severity regressor)
+- **OpenCV** 4.10 (YuNet C++ DNN face detector; Farneback optical flow for hypomimia)
+- **praat-parselmouth** 0.4 + **librosa** 0.10 (PD voice acoustic features)
+- **faster-whisper** 1.0 (local CTranslate2-backed Whisper, EN + ES)
+- **pyahocorasick** 2.1 (C-backed Aho-Corasick risk scanner, bilingual)
 - **anthropic** 0.69 (Claude for SOAP note drafting)
 - **reportlab** 4.2 (PDF reports)
 - **JWT** auth (`python-jose`) · **bcrypt** password hashing
+
+### Native C++17 (pybind11) kernels
+- `cpp_modules/` — image preprocessing (bilinear resize + normalize, SSE2)
+- `cpp_modules_audio/` — log-mel spectrogram + FFT + DSA primitives
+- `cpp_modules_risk/` — sliding-window risk densitometer (`std::deque` +
+  per-tier counters; O(1) amortized add / count / escalation-slope). Each
+  has a pure-Python fallback so the platform runs even when the extension
+  isn't built.
 
 ### Frontend
 - **React** 18 · **react-router-dom** 6
@@ -202,27 +259,41 @@ resident.
 ```
 backend/
   app/
-    routers/       # FastAPI route modules
+    main.py        # platform shell — mounts every module via _MODULE_FACTORIES
+    routers/       # platform-level routes (auth, health) + telehealth +
+                   # streaming_risk (WebSocket mid-session surveillance)
     services/      # face_detector, preprocessor (C++), inference,
-                   # transcriber, risk_scanner (Aho-Corasick),
+                   # transcriber, risk_scanner (bilingual Aho-Corasick),
+                   # risk_window (C++ densitometer + Py fallback),
                    # emotion_hmm (Viterbi), note_drafter, pdf_report
+    modules/
+      telehealth/  # module 1 — therapy decision support
+      adolescent/  # module 2 — face + voice screening (bilingual)
+      neuro/       # module 3 — PD voice ensemble + face hypomimia
     models/        # MongoDB repositories
     schemas/       # Pydantic models
     utils/         # auth, rate limiting
-  cpp_modules/     # pybind11 native image kernel
-  scripts/         # build-time helpers (download_yunet.py)
-  ml/              # training pipeline (Colab notebook + scripts)
-  tests/           # pytest suite
+  cpp_modules/        # pybind11 image kernel
+  cpp_modules_audio/  # pybind11 spectrogram + FFT + DSA kernel
+  cpp_modules_risk/   # pybind11 sliding-window risk densitometer
+  ml/
+    adolescent/    # face/age/voice training notebooks
+    neuro/         # PD voice training notebook (v2) + keras_models + README
+    checkpoints/   # trained .keras / .json model artifacts
+  tests/           # pytest suite (streaming risk, spanish, risk window,
+                   # neuro module, pd voice + face inference, ...)
 frontend/
   src/
-    pages/         # Home, Login, Sessions, SessionRecord, SessionDetail,
-                   # Clients, ClientDetail, Detect, About
-    components/    # ConsentGate, TranscriptPanel, RiskPanel,
-                   # NoteDraftPanel, AssessmentPanel, ClientTrendChart, ...
+    modules/       # telehealth, adolescent, neuro (per-module React routes)
+    pages/         # platform pages (Home, Login, Modules, ...)
+    components/    # ConsentGate, RiskPanel, StreamingRiskBanner, ...
+    lib/           # streamingRisk.js (WebSocket client)
     api/           # JWT-aware fetch wrapper
     styles/        # design system (single App.css)
 .do/app.yaml       # DO App Platform spec
+MODULES.md         # module architecture + how to wire a new module
 PRIVACY.md         # compliance posture + BAA roadmap
+paper/             # research manuscript (Parkinson's voice screening)
 ```
 
 ---
