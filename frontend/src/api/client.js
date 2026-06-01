@@ -92,6 +92,13 @@ const telehealth = {
     form.append('audio', audioBlob, 'session.webm');
     return request(`${TH}/sessions/${id}/transcribe`, { method: 'POST', body: form, isForm: true });
   },
+  // Per-chunk (5 s) transcription for live risk surveillance. Does NOT
+  // persist — caller forwards segments to the streaming-risk WebSocket.
+  transcribeChunk: (id, audioBlob) => {
+    const form = new FormData();
+    form.append('audio', audioBlob, 'chunk.webm');
+    return request(`${TH}/sessions/${id}/transcribe-chunk`, { method: 'POST', body: form, isForm: true });
+  },
   deleteTranscript: (id) => request(`${TH}/sessions/${id}/transcript`, { method: 'DELETE' }),
   sessionsConfig: () => request(`${TH}/sessions/config`),
 
