@@ -17,6 +17,7 @@ import logging
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 
 from ....utils.security import get_current_user_id
+from ..services.pd_face import analyse_face_clip
 from ..services.pd_voice import analyse_voice_clip
 
 log = logging.getLogger(__name__)
@@ -28,7 +29,11 @@ _ACCEPTED_AUDIO_TYPES = {
     "audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg",
     "audio/wav", "audio/x-wav", "audio/flac",
 }
-_MAX_CLIP_BYTES = 8 * 1024 * 1024   # 8 MB — ~60 s at 96 kbps opus
+_ACCEPTED_VIDEO_TYPES = {
+    "video/webm", "video/mp4", "video/quicktime", "video/x-matroska",
+}
+_MAX_CLIP_BYTES = 8 * 1024 * 1024     # 8 MB — ~60 s of audio at 96 kbps opus
+_MAX_VIDEO_BYTES = 32 * 1024 * 1024   # 32 MB — ~30 s of 720p webcam at sane bitrate
 
 
 @router.get("", summary="Planned API for neuro screens")
@@ -51,8 +56,19 @@ async def list_endpoints() -> dict:
                     "0.978 +/- 0.009."
                 ),
             },
-            {"method": "POST", "path": "/api/v1/neuro/screens/face",
-             "status": "planned", "description": "Phase A.4 — facial-expressivity (hypomimia) head."},
+            {
+                "method": "POST",
+                "path":   "/api/v1/neuro/screens/face",
+                "status": "live",
+                "description": (
+                    "Short webcam video -> facial-expressivity "
+                    "(hypomimia) score via dense optical flow over the "
+                    "face crop. Bandini et al. (Cortex 2017) is the "
+                    "methodological anchor. Hand-calibrated by default; "
+                    "optionally uses a learnable head if a Phase A.4.2 "
+                    "checkpoint is on disk."
+                ),
+            },
             {"method": "POST", "path": "/api/v1/neuro/screens/fuse",
              "status": "planned", "description": "Phase A.5 — multimodal late fusion."},
         ],
@@ -91,5 +107,45 @@ async def screen_voice(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "PD voice model unavailable — checkpoints missing or "
             "audio decoder failed. See server logs.",
+        )
+    return result.to_dict()
+
+
+@router.post("/face", summary="PD facial-hypomimia screen (adjunctive)")
+async def screen_face(
+    video: UploadFile = File(...),
+    user_id: str = Depends(get_current_user_id),
+) -> dict:
+    """Estimate facial-expressivity / hypomimia from a short webcam clip.
+
+    Pipeline: YuNet face localization -> per-pair dense Farneback
+    optical flow on the face crop -> aggregate to mean / std / max /
+    near-zero-fraction / upper-vs-lower / asymmetry features ->
+    hand-calibrated score in [0,1] (or a learnable head if a Phase
+    A.4.2 checkpoint is on disk).
+
+    Adjunctive only. Video bytes processed in-memory and discarded.
+    """
+    if video.content_type not in _ACCEPTED_VIDEO_TYPES:
+        raise HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            f"unsupported video type: {video.content_type!r}",
+        )
+
+    raw = await video.read()
+    if not raw:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "empty video upload")
+    if len(raw) > _MAX_VIDEO_BYTES:
+        raise HTTPException(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            f"clip too large (max {_MAX_VIDEO_BYTES // (1024 * 1024)} MB)",
+        )
+
+    result = analyse_face_clip(raw)
+    if result is None:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Face hypomimia analysis failed — could not decode video, "
+            "detect a face, or compute optical flow. See server logs.",
         )
     return result.to_dict()

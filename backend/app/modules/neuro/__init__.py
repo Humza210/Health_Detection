@@ -99,7 +99,7 @@ class NeuroModule:
                 "version": self.info.version,
                 "description": self.info.description,
                 "audience": self.info.audience,
-                "phase": "A.3 (voice head live; AUC 0.978 ensemble on 325-subject CV)",
+                "phase": "A.4 (voice + face hypomimia heads live; multimodal fusion next)",
             }
 
         router.include_router(screens.router)
