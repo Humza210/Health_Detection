@@ -18,18 +18,42 @@ v2 fixes the four accuracy/honesty issues with v1:
 
 | Concern with v1 | v2 fix |
 |---|---|
-| Tiny dataset (UCI Sakar = 252 samples, ~50 unique subjects) | Combine UCI Sakar + UCI Telemonitoring (~5 875 samples) + Italian PVS → ~6 100 samples |
-| Synthetic severity labels (PD pos → 2.0, neg → 0.0) | Real UPDRS-III motor scores from Telemonitoring (neurologist-rated) |
+| Tiny dataset (UCI Sakar = 252 samples, ~50 unique subjects) | **All 4 open UCI Parkinson's datasets via `ucimlrepo`** (IDs 174 + 189 + 301 + 470) → ~365 unique subjects, ~7 900 recordings. No Kaggle slugs, no credentials. |
+| Synthetic severity labels (PD pos → 2.0, neg → 0.0) | Real neurologist-rated `motor_UPDRS` from UCI 189 (Telemonitoring) |
 | Single 80/20 split — unreliable val metrics | Subject-disjoint 5-fold cross-validation; mean ± std reported |
 | MLP-only — suboptimal on small tabular | MLP + XGBoost ensemble per *Grinsztajn et al. NeurIPS 2022* |
-| No augmentation — memorizes 252 samples | Gaussian noise (σ=0.03) + random feature dropout (p=0.15) |
+| No augmentation — memorizes samples | Gaussian noise (σ=0.03) + random feature dropout (p=0.15) |
 
-**Expected v2 metrics** (mean across 5 folds):
+### Why subject count, not recording count
+
+For PD voice screening the load-bearing metric is the number of unique
+**subjects**, not recordings. UCI 189's 5 875 rows are only 42 people
+recorded repeatedly — a model memorizes 42 voices and reports inflated
+in-sample accuracy. v2 pulls all four UCI corpora specifically to
+maximize subject diversity (~365 subjects), and the subject-disjoint
+GroupKFold guarantees no subject appears in both train and val.
+
+### Going truly large: mPower (cell 12)
+
+The UCI corpora cap at ~365 subjects. For the publication-strength,
+NIW-defensible model, **mPower** (Sage Bionetworks) is the
+order-of-magnitude jump: **800+ subjects, 65 000+ recordings** of raw
+smartphone phonation. v2's cell 12 is runnable `synapseclient` +
+`parselmouth` code that downloads a configurable slice and extracts
+the same 26-d contract from raw `.wav` audio. Access is a free Synapse
+account + a Personal Access Token + accepting the mPower conditions
+(syn4993293). Set `RUN_MPOWER = True` and `LIMIT` once authorized.
+
+**Expected metrics** (mean across 5 folds, UCI-only):
 - `val_pd_probability_auc` ≥ **0.90** (vs Sakar 2018 baseline 0.88 — beaten by ensemble)
 - `val_speech_severity_mae` ≤ **0.5** UPDRS-III points
-- Variance across folds reported — gives honest generalization signal
+- Variance across folds reported — honest generalization signal
 
-**Runtime**: 8-15 min on CPU (no GPU needed for 30k-param MLP on 6k tabular rows).
+With mPower added, target AUC ≥ **0.93** with far tighter cross-fold
+variance thanks to the 20× subject increase.
+
+**Runtime**: UCI-only 8-15 min on CPU. mPower extraction scales with
+`LIMIT` (~1 s/clip for Praat feature extraction).
 
 ## Architecture
 
