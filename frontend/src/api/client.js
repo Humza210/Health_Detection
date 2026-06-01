@@ -76,7 +76,10 @@ const telehealth = {
   },
   history: (limit = 50, skip = 0) => request(`${TH}/history?limit=${limit}&skip=${skip}`),
 
-  createSession: (payload) => request(`${TH}/sessions`, { method: 'POST', body: payload }),
+  createSession: (payload, { draft = false } = {}) =>
+    request(`${TH}/sessions${draft ? '?draft=true' : ''}`, { method: 'POST', body: payload }),
+  finalizeSession: (id, payload) =>
+    request(`${TH}/sessions/${id}`, { method: 'PATCH', body: payload }),
   listSessions: (limit = 50, skip = 0, clientId = null) => {
     const q = `limit=${limit}&skip=${skip}` + (clientId ? `&client_id=${clientId}` : '');
     return request(`${TH}/sessions?${q}`);

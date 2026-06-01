@@ -1,0 +1,9 @@
+[build-system]
+requires = ["setuptools>=64", "wheel", "pybind11>=2.11"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tessera_risk"
+version = "0.1.0"
+description = "Native (C++17 / pybind11) sliding-window risk densitometer for Tessera"
+requires-python = ">=3.10"

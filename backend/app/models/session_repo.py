@@ -50,6 +50,45 @@ class SessionRepository:
         doc["_id"] = result.inserted_id
         return doc
 
+    async def finalize(
+        self,
+        session_id: str,
+        user_id: str,
+        *,
+        label: Optional[str] = None,
+        notes: Optional[str] = None,
+        frames: Optional[List[Dict[str, Any]]] = None,
+        summary: Optional[Dict[str, Any]] = None,
+        ended_at: Optional[datetime] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Update fields on an existing (typically draft) session record.
+
+        Used by the pre-create-then-finalize flow: SessionRecord pre-creates
+        a session at recording start (so the streaming risk WebSocket has a
+        target session-id), then PATCHes the final label / notes / frames /
+        ended_at / summary in via this method when the clinician hits Save.
+        """
+        try:
+            oid = ObjectId(session_id)
+        except Exception:  # noqa: BLE001
+            return None
+        update: Dict[str, Any] = {"is_draft": False}
+        if label is not None:
+            update["label"] = label
+        if notes is not None:
+            update["notes"] = notes
+        if frames is not None:
+            update["frames"] = frames
+        if summary is not None:
+            update["summary"] = summary
+        if ended_at is not None:
+            update["ended_at"] = ended_at
+        await self.col.update_one(
+            {"_id": oid, "user_id": user_id},
+            {"$set": update},
+        )
+        return await self.col.find_one({"_id": oid, "user_id": user_id})
+
     async def set_transcript(
         self,
         session_id: str,

@@ -51,8 +51,11 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 from pydantic import BaseModel, ValidationError
 
 from ..database import get_db
+from ..models.session_repo import SessionRepository
 from ..services.risk_scanner import StreamingRiskScan
+from ..services.risk_window import RiskWindow, USING_NATIVE as _RISK_WINDOW_NATIVE
 from ..utils.security import decode_token
+from bson import ObjectId
 from fastapi import HTTPException
 
 log = logging.getLogger("tessera.streaming_risk")
@@ -116,7 +119,16 @@ async def _authenticate(token: Optional[str]) -> Optional[str]:
 
 
 async def _load_session(db, session_id: str, user_id: str) -> Optional[dict]:
-    return await db.sessions.find_one({"_id": session_id, "user_id": user_id})
+    """Sessions are keyed by ObjectId — use the repo so the string→ObjectId
+    conversion matches what /transcribe and /sessions/{id} already do."""
+    return await SessionRepository().get(session_id, user_id)
+
+
+def _to_object_id(sid: str) -> Optional[ObjectId]:
+    try:
+        return ObjectId(sid)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 @router.websocket("/sessions/{session_id}/risk-stream")
@@ -152,7 +164,15 @@ async def risk_stream(websocket: WebSocket, session_id: str, token: Optional[str
     await websocket.send_json({"type": "connected", "session_id": session_id})
 
     scan = StreamingRiskScan()
+    # 5 minute window with severity tier counters. We emit an
+    # "escalation" event when the active-or-higher hit rate jumps in
+    # the second half of the window vs the first half — the "spiraling"
+    # pattern the per-hit events alone can't surface.
+    window = RiskWindow(window_sec=300.0)
+    _ESCALATION_SLOPE_THRESHOLD = 2.0  # +2 hits/min in second half
+    _last_escalation_emitted_at: float = -1.0
     persisted_segments = 0
+    log.info("streaming_risk: backend=%s", "native" if _RISK_WINDOW_NATIVE else "python")
 
     try:
         while True:
@@ -202,13 +222,35 @@ async def risk_stream(websocket: WebSocket, session_id: str, token: Optional[str
 
             if new_hits:
                 scan_now = scan.current_scan()
+                # Feed new hits into the sliding window so escalation
+                # detection is decoupled from individual hit severity.
+                now_sec = float(seg.end_sec or seg.start_sec or 0.0)
                 for h in new_hits:
+                    window.add(h.segment_start_sec or now_sec, h.severity)
                     await websocket.send_json(_hit_event(h, scan_now))
+
+                # Check whether the rate of high-severity hits is
+                # accelerating. Throttle escalation events to one per
+                # 30 s so a sustained spike doesn't spam the UI.
+                slope = window.escalation_slope(min_severity=3, now_sec=now_sec)
+                if (slope >= _ESCALATION_SLOPE_THRESHOLD
+                        and (now_sec - _last_escalation_emitted_at) > 30.0):
+                    await websocket.send_json({
+                        "type": "escalation",
+                        "slope_per_min": slope,
+                        "high_sev_count_in_window": window.count_at_least(3),
+                        "window_sec": window.window_sec,
+                        "now_sec": now_sec,
+                    })
+                    _last_escalation_emitted_at = now_sec
                 # Persist hits + current cumulative scan to the session
                 # document so it survives a WS reconnect / disconnect.
+                oid = _to_object_id(session_id)
+                if oid is None:
+                    continue
                 try:
                     await db.sessions.update_one(
-                        {"_id": session_id, "user_id": user_id},
+                        {"_id": oid, "user_id": user_id},
                         {
                             "$push": {
                                 "streaming_risk_hits": {
