@@ -31,7 +31,7 @@ from typing import Optional
 
 from fastapi import APIRouter, FastAPI
 
-from ...routers import assessments, clients, history, predict, sessions
+from ...routers import assessments, clients, history, predict, sessions, streaming_risk
 
 NAME = "telehealth"
 VERSION = "0.1.0"
@@ -88,6 +88,8 @@ class TelehealthModule:
         router.include_router(sessions.router)
         router.include_router(clients.router)
         router.include_router(assessments.router)
+        # WebSocket — live mid-session risk surveillance.
+        router.include_router(streaming_risk.router)
         return router
 
     @property
