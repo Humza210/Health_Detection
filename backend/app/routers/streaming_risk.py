@@ -69,6 +69,10 @@ class _SegmentMsg(BaseModel):
     text: str
     start_sec: Optional[float] = None
     end_sec: Optional[float] = None
+    # Whisper-detected language code for this chunk. Drives which
+    # C-SSRS lexicon the streaming scanner uses. None / unknown ->
+    # the scan keeps the current language (English by default).
+    lang: Optional[str] = None
 
 
 # --- Close codes (RFC 6455 4000-4999 are app-defined) --------------------
@@ -217,6 +221,10 @@ async def risk_stream(websocket: WebSocket, session_id: str, token: Optional[str
             # in early testing). Strip leading whitespace on the joined
             # buffer's own internal logic.
             chunk = seg.text if scan.transcript == "" else " " + seg.text
+            # Switch lexicon if Whisper detected a different language for
+            # this chunk. set_lang() is a no-op for unknown codes.
+            if seg.lang:
+                scan.set_lang(seg.lang)
             new_hits = scan.feed(chunk, seg.start_sec, seg.end_sec)
             persisted_segments += 1
 

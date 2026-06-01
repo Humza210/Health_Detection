@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import Webcam from 'react-webcam';
 import AdolescentAgeGate from '../components/AdolescentAgeGate';
 import AdolescentConsent from '../components/AdolescentConsent';
@@ -8,26 +8,53 @@ import { adolescent } from '../api';
 const SAMPLE_EVERY_MS = 2000;
 const VIDEO_CONSTRAINTS = { width: 480, height: 480, facingMode: 'user' };
 
-const VOICE_PROMPTS = [
-  {
-    id: 'p1',
-    title: 'Open-ended check-in',
-    body: 'Tell me a bit about how the past week has gone for you. Anything in particular standing out — good or hard?',
-    target_sec: 45,
-  },
-  {
-    id: 'p2',
-    title: 'School + peers',
-    body: 'How are things at school right now — classes, friends, the social side of it? What\'s easy, what\'s draining?',
-    target_sec: 45,
-  },
-  {
-    id: 'p3',
-    title: 'Strengths and supports',
-    body: 'When something is hard for you, who or what helps? What do you do that actually works, even a little?',
-    target_sec: 30,
-  },
-];
+// Voice prompts in English and Spanish. The counselor picks the
+// active language before starting; the same three constructs are
+// elicited either way so the downstream voice paralinguistic model
+// receives a comparable signal (the model is trained on bilingual
+// corpora — see ml/adolescent/colab_train_voice_es.ipynb).
+const VOICE_PROMPTS_BY_LANG = {
+  en: [
+    {
+      id: 'p1',
+      title: 'Open-ended check-in',
+      body: 'Tell me a bit about how the past week has gone for you. Anything in particular standing out — good or hard?',
+      target_sec: 45,
+    },
+    {
+      id: 'p2',
+      title: 'School + peers',
+      body: 'How are things at school right now — classes, friends, the social side of it? What\'s easy, what\'s draining?',
+      target_sec: 45,
+    },
+    {
+      id: 'p3',
+      title: 'Strengths and supports',
+      body: 'When something is hard for you, who or what helps? What do you do that actually works, even a little?',
+      target_sec: 30,
+    },
+  ],
+  es: [
+    {
+      id: 'p1',
+      title: 'Inicio abierto',
+      body: 'Cuéntame un poco sobre cómo te ha ido esta última semana. ¿Hubo algo que te haya marcado — bueno o difícil?',
+      target_sec: 45,
+    },
+    {
+      id: 'p2',
+      title: 'Escuela y amistades',
+      body: '¿Cómo van las cosas en la escuela ahora — las clases, los amigos, la parte social? ¿Qué te resulta fácil y qué te agota?',
+      target_sec: 45,
+    },
+    {
+      id: 'p3',
+      title: 'Apoyos y fortalezas',
+      body: 'Cuando algo se te hace difícil, ¿quién o qué te ayuda? ¿Qué haces tú que de verdad funciona, aunque sea un poco?',
+      target_sec: 30,
+    },
+  ],
+};
 
 function missingPrereqs(consent, studentPseudonym) {
   const missing = [];
@@ -53,6 +80,13 @@ function dataUrlToBlob(dataUrl) { return fetch(dataUrl).then((r) => r.blob()); }
  */
 export default function ScreeningNew() {
   const navigate = useNavigate();
+  // Counselor-selected language for the voice prompts. ?lang=es opens
+  // the Spanish prompt set (clinically equivalent — same three
+  // constructs elicited). Defaults to English.
+  const [searchParams] = useSearchParams();
+  const langParam = (searchParams.get('lang') || 'en').toLowerCase();
+  const screeningLang = VOICE_PROMPTS_BY_LANG[langParam] ? langParam : 'en';
+  const prompts = VOICE_PROMPTS_BY_LANG[screeningLang];
   const webcamRef = useRef(null);
   const intervalRef = useRef(null);
   const recordingRef = useRef(false);
@@ -157,7 +191,7 @@ export default function ScreeningNew() {
       if (!audioStreamRef.current || cycleAbortRef.current) { resolve(); return; }
       audioChunksRef.current = [];
       const mr = new MediaRecorder(audioStreamRef.current, { mimeType: 'audio/webm' });
-      const targetSec = VOICE_PROMPTS[promptIndex]?.target_sec || 30;
+      const targetSec = prompts[promptIndex]?.target_sec || 30;
 
       mr.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
@@ -208,7 +242,7 @@ export default function ScreeningNew() {
   }
 
   async function recordVoicePromptCycle() {
-    for (let i = 0; i < VOICE_PROMPTS.length; i += 1) {
+    for (let i = 0; i < prompts.length; i += 1) {
       if (cycleAbortRef.current || !recordingRef.current) break;
       setCurrentPrompt(i);
       // eslint-disable-next-line no-await-in-loop
@@ -396,20 +430,20 @@ export default function ScreeningNew() {
           />
           <div className="session-stats">
             {phase === 'capturing' && (() => {
-              const target = VOICE_PROMPTS[currentPrompt]?.target_sec || 30;
+              const target = prompts[currentPrompt]?.target_sec || 30;
               const pct = Math.min(100, Math.round((promptElapsed / target) * 100));
               return (
                 <>
                   <h3>
-                    Question {currentPrompt + 1} of {VOICE_PROMPTS.length}
+                    Question {currentPrompt + 1} of {prompts.length}
                   </h3>
-                  {VOICE_PROMPTS[currentPrompt] && (
+                  {prompts[currentPrompt] && (
                     <>
                       <p style={{ marginTop: 4 }}>
-                        <strong>{VOICE_PROMPTS[currentPrompt].title}</strong>
+                        <strong>{prompts[currentPrompt].title}</strong>
                       </p>
                       <p style={{ color: 'var(--ink-2)' }}>
-                        "{VOICE_PROMPTS[currentPrompt].body}"
+                        "{prompts[currentPrompt].body}"
                       </p>
                     </>
                   )}

@@ -359,7 +359,8 @@ async def transcribe_session(
         )
 
     full_text = " ".join(s.text for s in result.segments).strip()
-    risk = scan_risk(full_text)
+    # Use whichever lexicon matches the Whisper-detected language.
+    risk = scan_risk(full_text, lang=(result.language or "en"))
 
     transcript_dict = {
         "language": result.language,

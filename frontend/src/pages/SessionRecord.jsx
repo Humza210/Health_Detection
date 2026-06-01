@@ -281,11 +281,13 @@ export default function SessionRecord() {
       try {
         const result = await api.telehealth.transcribeChunk(liveSessionIdRef.current, blob);
         const segments = (result && result.segments) || [];
+        const lang = result && result.language;
         for (const seg of segments) {
           streamingRiskRef.current.sendSegment(
             seg.text,
             chunkStartSec + (seg.start || 0),
             chunkStartSec + (seg.end || 0),
+            lang,
           );
         }
       } catch (e) {

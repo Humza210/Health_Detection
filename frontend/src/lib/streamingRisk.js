@@ -88,9 +88,12 @@ export class StreamingRiskClient {
    * @param {string} text
    * @param {number} startSec
    * @param {number} endSec
+   * @param {string} [lang] Whisper-detected language code (e.g. "en", "es").
+   *   Backend uses this to switch C-SSRS lexicons mid-stream — adolescents
+   *   in bilingual households often code-switch.
    * @returns {boolean} true if sent, false if the socket isn't open
    */
-  sendSegment(text, startSec, endSec) {
+  sendSegment(text, startSec, endSec, lang) {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
     if (!text || !text.trim()) return false;
     this.ws.send(JSON.stringify({
@@ -98,6 +101,7 @@ export class StreamingRiskClient {
       text,
       start_sec: startSec,
       end_sec: endSec,
+      lang: lang || undefined,
     }));
     return true;
   }

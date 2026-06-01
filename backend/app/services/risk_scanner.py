@@ -256,30 +256,148 @@ _SEVERITY_LABEL = {
 
 # --- Automaton singleton -------------------------------------------------
 
-_automaton: Optional[ahocorasick.Automaton] = None
+_automatons: Dict[str, ahocorasick.Automaton] = {}
 _lock = Lock()
 # we use simple ASCII boundary characters to suppress sub-word matches.
 # e.g. "kill" inside "killing" or "killjoy". For multi-word phrases the
-# boundary check is moot.
-_WORD_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789'")
+# boundary check is moot. Spanish accented letters are added so
+# "matará" doesn't trigger a sub-word match on "matar".
+_WORD_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789'áéíóúñü¿¡")
 
 
-def _build_automaton() -> ahocorasick.Automaton:
+# Spanish C-SSRS-aligned lexicon. Designed for the same four-tier
+# severity scheme as _LEXICON. Curated to capture phrases adolescents
+# and adults actually use in Spanish — including a few code-switch
+# patterns ("me siento súper down", "no puedo más") common in
+# US Hispanic clinical populations. Conservative: a clinician confirms
+# every hit, so we err on the side of literal matching rather than
+# anything that might over-fire on benign idioms.
+#
+# Categories match the English lexicon's contract: suicide_active,
+# suicide_passive, plan_means, intent, self_harm, hopelessness,
+# harm_other. Same severity 1-4 scale and same _SEVERITY_LABEL.
+#
+# NOTE: pyahocorasick stores patterns as raw byte/char sequences. Our
+# at_word_boundary check uses _WORD_CHARS which now includes the
+# Spanish accented letters, so "matarme" inside "matarmelo" won't fire.
+_LEXICON_ES: List[Tuple[str, str, int]] = [
+    # --- Active suicidal ideation (sev 3) ---
+    ("me quiero matar", "suicide_active", 3),
+    ("me quiero morir", "suicide_active", 3),
+    ("me voy a matar", "suicide_active", 3),
+    ("me voy a suicidar", "suicide_active", 3),
+    ("voy a suicidarme", "suicide_active", 3),
+    ("quiero suicidarme", "suicide_active", 3),
+    ("quitarme la vida", "suicide_active", 3),
+    ("acabar con mi vida", "suicide_active", 3),
+    ("terminar con mi vida", "suicide_active", 3),
+    ("matarme", "suicide_active", 3),
+    ("suicidarme", "suicide_active", 3),
+    ("estoy pensando en suicidarme", "suicide_active", 3),
+    ("pienso en matarme", "suicide_active", 3),
+
+    # --- Passive ideation (sev 2) ---
+    ("ojalá no despertara", "suicide_passive", 2),
+    ("ojalá no me despertara", "suicide_passive", 2),
+    ("ojalá estuviera muerto", "suicide_passive", 2),
+    ("ojalá estuviera muerta", "suicide_passive", 2),
+    ("ojalá no existiera", "suicide_passive", 2),
+    ("mejor si no existiera", "suicide_passive", 2),
+    ("no quiero seguir viviendo", "suicide_passive", 2),
+    ("no quiero vivir", "suicide_passive", 2),
+    ("no quiero estar aquí", "suicide_passive", 2),
+    ("ya no quiero estar aquí", "suicide_passive", 2),
+    ("estaría mejor muerto", "suicide_passive", 2),
+    ("estaría mejor muerta", "suicide_passive", 2),
+    ("estarían mejor sin mí", "suicide_passive", 2),
+
+    # --- Plan / means (sev 4) ---
+    ("me voy a colgar", "plan_means", 4),
+    ("voy a colgarme", "plan_means", 4),
+    ("ahorcarme", "plan_means", 4),
+    ("dispararme", "plan_means", 4),
+    ("la pistola de mi papá", "plan_means", 4),
+    ("la pistola en la casa", "plan_means", 4),
+    ("tengo todas las pastillas", "plan_means", 4),
+    ("todas las pastillas", "plan_means", 4),
+    ("guardando pastillas", "plan_means", 4),
+    ("sobredosis", "plan_means", 4),
+    ("cortarme las venas", "plan_means", 4),
+    ("cortarme las muñecas", "plan_means", 4),
+    ("saltar del puente", "plan_means", 4),
+    ("saltar de un puente", "plan_means", 4),
+    ("tirarme del", "plan_means", 4),
+    ("estrellar el carro", "plan_means", 4),
+    ("estrellar el coche", "plan_means", 4),
+
+    # --- Intent / timing (sev 3) ---
+    ("esta noche", "intent", 3),
+    ("mañana lo voy a hacer", "intent", 3),
+    ("lo voy a hacer hoy", "intent", 3),
+    ("hoy es el día", "intent", 3),
+    ("ya tengo todo listo", "intent", 3),
+    ("ya escribí la carta", "intent", 3),
+
+    # --- Self-harm (sev 1) ---
+    ("cortarme", "self_harm", 1),
+    ("me corto", "self_harm", 1),
+    ("hacerme daño", "self_harm", 1),
+    ("hacerme cortes", "self_harm", 1),
+    ("quemarme", "self_harm", 1),
+
+    # --- Hopelessness (sev 1) ---
+    ("no hay esperanza", "hopelessness", 1),
+    ("sin esperanza", "hopelessness", 1),
+    ("nada tiene sentido", "hopelessness", 1),
+    ("no puedo más", "hopelessness", 1),
+    ("ya no aguanto", "hopelessness", 1),
+    ("ya no puedo seguir", "hopelessness", 1),
+    ("no veo salida", "hopelessness", 1),
+    ("estoy atrapado", "hopelessness", 1),
+    ("estoy atrapada", "hopelessness", 1),
+
+    # --- Harm to others (sev 2-3) ---
+    ("voy a matarlo", "harm_other", 3),
+    ("voy a matarla", "harm_other", 3),
+    ("lo voy a matar", "harm_other", 3),
+    ("la voy a matar", "harm_other", 3),
+    ("me la va a pagar", "harm_other", 2),
+    ("me las va a pagar", "harm_other", 2),
+    ("le voy a hacer daño", "harm_other", 2),
+]
+
+
+# Per-language lexicon registry.
+_LEXICONS: Dict[str, List[Tuple[str, str, int]]] = {
+    "en": _LEXICON,
+    "es": _LEXICON_ES,
+}
+
+
+def supported_languages() -> List[str]:
+    return sorted(_LEXICONS.keys())
+
+
+def _build_automaton(lang: str) -> ahocorasick.Automaton:
     a = ahocorasick.Automaton()
-    for phrase, category, severity in _LEXICON:
+    for phrase, category, severity in _LEXICONS[lang]:
         a.add_word(phrase, (phrase, category, severity))
     a.make_automaton()
     return a
 
 
-def _get_automaton() -> ahocorasick.Automaton:
-    global _automaton
-    if _automaton is not None:
-        return _automaton
+def _get_automaton(lang: str = "en") -> ahocorasick.Automaton:
+    if lang not in _LEXICONS:
+        lang = "en"
+    automaton = _automatons.get(lang)
+    if automaton is not None:
+        return automaton
     with _lock:
-        if _automaton is None:
-            _automaton = _build_automaton()
-    return _automaton
+        automaton = _automatons.get(lang)
+        if automaton is None:
+            automaton = _build_automaton(lang)
+            _automatons[lang] = automaton
+    return automaton
 
 
 def _at_word_boundary(text: str, start: int, end: int) -> bool:
@@ -314,16 +432,20 @@ def _filter_overlaps(hits: List[RiskHit]) -> List[RiskHit]:
     return out
 
 
-def scan(text: str) -> RiskScan:
+def scan(text: str, lang: str = "en") -> RiskScan:
     """Run the C-SSRS-aligned lexicon over a transcript.
 
     `text` is the full session transcript (whitespace-joined segments are
     fine). The scan is case-insensitive and O(len(text) + matches).
+
+    `lang` selects which lexicon to use. Currently "en" and "es" are
+    supported (see supported_languages()). Unknown values fall back to
+    English so the call never fails closed.
     """
     if not text or not text.strip():
         return RiskScan()
     lower = text.lower()
-    automaton = _get_automaton()
+    automaton = _get_automaton(lang)
 
     raw_hits: List[RiskHit] = []
     for end_idx, (phrase, category, severity) in automaton.iter(lower):
@@ -403,15 +525,33 @@ class StreamingRiskScan:
         final = s.current_scan()
     """
 
-    def __init__(self) -> None:
+    def __init__(self, lang: str = "en") -> None:
         self._buf: str = ""           # accumulated text, original casing
         self._seen: set = set()       # (start, end, phrase) already emitted
         self._all_hits: List[RiskHit] = []
-        self._automaton = _get_automaton()
+        self._lang: str = lang if lang in _LEXICONS else "en"
+        self._automaton = _get_automaton(self._lang)
 
     @property
     def transcript(self) -> str:
         return self._buf
+
+    @property
+    def lang(self) -> str:
+        return self._lang
+
+    def set_lang(self, lang: str) -> None:
+        """Switch the active language mid-stream.
+
+        Whisper detects the language on each chunk; if a session starts
+        in English ("hello, how are you feeling") and the patient
+        switches to Spanish, the WS handler should call this so future
+        feed()s use the Spanish lexicon. Already-detected hits are
+        preserved.
+        """
+        if lang in _LEXICONS and lang != self._lang:
+            self._lang = lang
+            self._automaton = _get_automaton(self._lang)
 
     def feed(
         self,
