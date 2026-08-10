@@ -19,16 +19,25 @@ from __future__ import annotations
 
 import pytest
 import pytest_asyncio
+from bson import ObjectId
 from starlette.testclient import TestClient
 
 from app.utils.security import create_access_token
+
+# Sessions are keyed by ObjectId (SessionRepository.get calls
+# ObjectId(session_id) and returns None when that raises), so the seeded
+# _id must be a real ObjectId — a plain "s1" string makes every lookup
+# miss and the socket close with 4404 before any assertion runs.
+SESSION_OID = ObjectId("6570f1e2c3d4b5a697887766")
+SESSION_ID = str(SESSION_OID)
 
 
 def _make_token(user_id: str = "user-1") -> str:
     return create_access_token(subject=user_id)
 
 
-async def _seed_session(mongo_db, session_id: str = "s1", user_id: str = "user-1",
+async def _seed_session(mongo_db, session_id: ObjectId = SESSION_OID,
+                        user_id: str = "user-1",
                         consent: dict | None = None) -> None:
     full_consent = {
         "recording_consent": True,
@@ -58,7 +67,7 @@ async def test_unauthenticated_connect_is_rejected(mongo_db, ws_client):
         # Starlette closes with code 4401 — websocket_connect raises
         # a WebSocketDisconnect when the server closes before accept.
         with ws_client.websocket_connect(
-            "/api/v1/telehealth/sessions/s1/risk-stream"
+            f"/api/v1/telehealth/sessions/{SESSION_ID}/risk-stream"
         ):
             pass
 
@@ -67,7 +76,7 @@ async def test_unknown_session_is_rejected(mongo_db, ws_client):
     token = _make_token()
     with pytest.raises(Exception):
         with ws_client.websocket_connect(
-            f"/api/v1/telehealth/sessions/nope/risk-stream?token={token}"
+            f"/api/v1/telehealth/sessions/{ObjectId()}/risk-stream?token={token}"
         ):
             pass
 
@@ -77,7 +86,7 @@ async def test_consent_missing_is_rejected(mongo_db, ws_client):
     token = _make_token()
     with pytest.raises(Exception):
         with ws_client.websocket_connect(
-            f"/api/v1/telehealth/sessions/s1/risk-stream?token={token}"
+            f"/api/v1/telehealth/sessions/{SESSION_ID}/risk-stream?token={token}"
         ):
             pass
 
@@ -86,7 +95,7 @@ async def test_segment_with_risk_emits_hit(mongo_db, ws_client):
     await _seed_session(mongo_db)
     token = _make_token()
     with ws_client.websocket_connect(
-        f"/api/v1/telehealth/sessions/s1/risk-stream?token={token}"
+        f"/api/v1/telehealth/sessions/{SESSION_ID}/risk-stream?token={token}"
     ) as ws:
         connected = ws.receive_json()
         assert connected["type"] == "connected"
@@ -113,7 +122,7 @@ async def test_escalation_fires_across_segments(mongo_db, ws_client):
     await _seed_session(mongo_db)
     token = _make_token()
     with ws_client.websocket_connect(
-        f"/api/v1/telehealth/sessions/s1/risk-stream?token={token}"
+        f"/api/v1/telehealth/sessions/{SESSION_ID}/risk-stream?token={token}"
     ) as ws:
         ws.receive_json()  # connected
         ws.send_json({"type": "segment", "text": "i want to kill myself", "start_sec": 5.0})
@@ -129,14 +138,14 @@ async def test_hits_persisted_to_session_doc(mongo_db, ws_client):
     await _seed_session(mongo_db)
     token = _make_token()
     with ws_client.websocket_connect(
-        f"/api/v1/telehealth/sessions/s1/risk-stream?token={token}"
+        f"/api/v1/telehealth/sessions/{SESSION_ID}/risk-stream?token={token}"
     ) as ws:
         ws.receive_json()  # connected
         ws.send_json({"type": "segment", "text": "i want to kill myself", "start_sec": 1.0})
         ws.receive_json()  # hit
         ws.send_json({"type": "end"})
         ws.receive_json()  # ended
-    doc = await mongo_db.sessions.find_one({"_id": "s1"})
+    doc = await mongo_db.sessions.find_one({"_id": SESSION_OID})
     persisted = doc.get("streaming_risk_hits") or []
     assert len(persisted) >= 1
     assert any(h["phrase"] == "kill myself" for h in persisted)
@@ -147,7 +156,7 @@ async def test_ping_pong_keeps_connection_alive(mongo_db, ws_client):
     await _seed_session(mongo_db)
     token = _make_token()
     with ws_client.websocket_connect(
-        f"/api/v1/telehealth/sessions/s1/risk-stream?token={token}"
+        f"/api/v1/telehealth/sessions/{SESSION_ID}/risk-stream?token={token}"
     ) as ws:
         ws.receive_json()  # connected
         ws.send_json({"type": "ping"})
@@ -160,7 +169,7 @@ async def test_unknown_message_type_returns_error(mongo_db, ws_client):
     await _seed_session(mongo_db)
     token = _make_token()
     with ws_client.websocket_connect(
-        f"/api/v1/telehealth/sessions/s1/risk-stream?token={token}"
+        f"/api/v1/telehealth/sessions/{SESSION_ID}/risk-stream?token={token}"
     ) as ws:
         ws.receive_json()  # connected
         ws.send_json({"type": "bogus", "data": 1})

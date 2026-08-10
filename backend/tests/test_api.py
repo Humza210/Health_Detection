@@ -44,7 +44,7 @@ async def test_register_login_predict_history_flow(client):
 
     # predict
     files = {"file": ("face.png", png_bytes(), "image/png")}
-    r = await client.post("/api/v1/predict", files=files, headers=headers)
+    r = await client.post("/api/v1/telehealth/predict", files=files, headers=headers)
     assert r.status_code == 201, r.text
     pred = r.json()
     # 7-class emotion view
@@ -62,7 +62,7 @@ async def test_register_login_predict_history_flow(client):
     assert len(pred["description"]) > 0
 
     # history
-    r = await client.get("/api/v1/history", headers=headers)
+    r = await client.get("/api/v1/telehealth/history", headers=headers)
     assert r.status_code == 200
     body = r.json()
     assert body["total"] == 1
@@ -74,7 +74,7 @@ async def test_register_login_predict_history_flow(client):
 @pytest.mark.asyncio
 async def test_predict_requires_auth(client):
     files = {"file": ("face.png", png_bytes(), "image/png")}
-    r = await client.post("/api/v1/predict", files=files)
+    r = await client.post("/api/v1/telehealth/predict", files=files)
     assert r.status_code == 401
 
 
@@ -90,5 +90,5 @@ async def test_predict_rejects_bad_mime(client):
     headers = {"Authorization": f"Bearer {r.json()['access_token']}"}
 
     files = {"file": ("payload.txt", b"hello", "text/plain")}
-    r = await client.post("/api/v1/predict", files=files, headers=headers)
+    r = await client.post("/api/v1/telehealth/predict", files=files, headers=headers)
     assert r.status_code == 415

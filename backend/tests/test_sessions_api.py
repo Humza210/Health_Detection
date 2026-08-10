@@ -48,7 +48,7 @@ async def test_create_get_list_delete_session(client):
     }
 
     # create
-    r = await client.post("/api/v1/sessions", json=payload, headers=headers)
+    r = await client.post("/api/v1/telehealth/sessions", json=payload, headers=headers)
     assert r.status_code == 201, r.text
     created = r.json()
     sid = created["id"]
@@ -57,13 +57,13 @@ async def test_create_get_list_delete_session(client):
     assert created["summary"]["dominant_emotion"] == "happy"
 
     # get
-    r = await client.get(f"/api/v1/sessions/{sid}", headers=headers)
+    r = await client.get(f"/api/v1/telehealth/sessions/{sid}", headers=headers)
     assert r.status_code == 200
     assert r.json()["label"] == "Patient A — first review"
     assert len(r.json()["frames"]) == 4
 
     # list
-    r = await client.get("/api/v1/sessions", headers=headers)
+    r = await client.get("/api/v1/telehealth/sessions", headers=headers)
     assert r.status_code == 200
     body = r.json()
     assert body["total"] == 1
@@ -71,11 +71,11 @@ async def test_create_get_list_delete_session(client):
     assert "frames" not in body["items"][0]
 
     # delete
-    r = await client.delete(f"/api/v1/sessions/{sid}", headers=headers)
+    r = await client.delete(f"/api/v1/telehealth/sessions/{sid}", headers=headers)
     assert r.status_code == 204
 
     # confirm gone
-    r = await client.get(f"/api/v1/sessions/{sid}", headers=headers)
+    r = await client.get(f"/api/v1/telehealth/sessions/{sid}", headers=headers)
     assert r.status_code == 404
 
 
@@ -89,13 +89,13 @@ async def test_session_create_rejects_empty_frames(client):
         "ended_at": (started + timedelta(seconds=10)).isoformat(),
         "frames": [],
     }
-    r = await client.post("/api/v1/sessions", json=payload, headers=headers)
+    r = await client.post("/api/v1/telehealth/sessions", json=payload, headers=headers)
     assert r.status_code == 400
 
 
 @pytest.mark.asyncio
 async def test_session_requires_auth(client):
-    r = await client.get("/api/v1/sessions")
+    r = await client.get("/api/v1/telehealth/sessions")
     assert r.status_code == 401
 
 
@@ -110,12 +110,12 @@ async def test_session_owner_isolation(client):
         "ended_at": (started + timedelta(minutes=1)).isoformat(),
         "frames": [_frame(0, "happy")],
     }
-    r = await client.post("/api/v1/sessions", json=payload, headers=headers_a)
+    r = await client.post("/api/v1/telehealth/sessions", json=payload, headers=headers_a)
     sid = r.json()["id"]
 
     # B can't read A's session
-    r = await client.get(f"/api/v1/sessions/{sid}", headers=headers_b)
+    r = await client.get(f"/api/v1/telehealth/sessions/{sid}", headers=headers_b)
     assert r.status_code == 404
     # B can't delete A's session
-    r = await client.delete(f"/api/v1/sessions/{sid}", headers=headers_b)
+    r = await client.delete(f"/api/v1/telehealth/sessions/{sid}", headers=headers_b)
     assert r.status_code == 404

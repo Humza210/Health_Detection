@@ -36,7 +36,7 @@ async def _auth(client, email="clinician@example.com"):
 
 async def _make_session(client, headers, consent):
     started = datetime.now(timezone.utc) - timedelta(minutes=2)
-    r = await client.post("/api/v1/sessions", json={
+    r = await client.post("/api/v1/telehealth/sessions", json={
         "label": "Test session",
         "consent": consent,
         "started_at": started.isoformat(),
@@ -59,7 +59,7 @@ async def test_transcribe_without_consent_returns_403(client):
 
     files = {"audio": ("session.webm", BytesIO(b"\x1aFAKE"), "audio/webm")}
     r = await client.post(
-        f"/api/v1/sessions/{session['id']}/transcribe",
+        f"/api/v1/telehealth/sessions/{session['id']}/transcribe",
         files=files, headers=headers,
     )
     assert r.status_code == 403
@@ -79,7 +79,7 @@ async def test_transcribe_with_only_recording_consent_returns_403(client):
 
     files = {"audio": ("session.webm", BytesIO(b"\x1aFAKE"), "audio/webm")}
     r = await client.post(
-        f"/api/v1/sessions/{session['id']}/transcribe",
+        f"/api/v1/telehealth/sessions/{session['id']}/transcribe",
         files=files, headers=headers,
     )
     assert r.status_code == 403
@@ -98,7 +98,7 @@ async def test_transcribe_rejects_bad_mime(client):
 
     files = {"audio": ("payload.txt", BytesIO(b"hello"), "text/plain")}
     r = await client.post(
-        f"/api/v1/sessions/{session['id']}/transcribe",
+        f"/api/v1/telehealth/sessions/{session['id']}/transcribe",
         files=files, headers=headers,
     )
     assert r.status_code == 415
@@ -117,7 +117,7 @@ async def test_consent_persisted_on_session_response(client):
     assert session["consent"]["audio_consent"] is True
     assert session["consent"]["jurisdiction"] == "US-IL"
 
-    r = await client.get(f"/api/v1/sessions/{session['id']}", headers=headers)
+    r = await client.get(f"/api/v1/telehealth/sessions/{session['id']}", headers=headers)
     assert r.json()["consent"]["jurisdiction"] == "US-IL"
 
 
@@ -130,7 +130,7 @@ async def test_delete_transcript_204_when_none_present(client):
         "clinician_attestation": True, "jurisdiction": "US-CA",
     })
     r = await client.delete(
-        f"/api/v1/sessions/{session['id']}/transcript",
+        f"/api/v1/telehealth/sessions/{session['id']}/transcript",
         headers=headers,
     )
     assert r.status_code == 204

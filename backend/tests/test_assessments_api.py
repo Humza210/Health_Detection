@@ -10,7 +10,7 @@ async def _auth(client, email="clinician@example.com"):
 
 
 async def _make_client(client, headers, pseudonym="Patient A"):
-    r = await client.post("/api/v1/clients", json={"pseudonym": pseudonym}, headers=headers)
+    r = await client.post("/api/v1/telehealth/clients", json={"pseudonym": pseudonym}, headers=headers)
     return r.json()["id"]
 
 
@@ -26,14 +26,14 @@ async def test_create_and_list_assessment(client):
         "administered_at": datetime.now(timezone.utc).isoformat(),
         "notes": "intake visit",
     }
-    r = await client.post("/api/v1/assessments", json=payload, headers=headers)
+    r = await client.post("/api/v1/telehealth/assessments", json=payload, headers=headers)
     assert r.status_code == 201, r.text
     body = r.json()
     assert body["measure"] == "phq9"
     assert body["score"] == 12
     assert body["severity"] == "moderate"
 
-    r = await client.get(f"/api/v1/assessments?client_id={cid}", headers=headers)
+    r = await client.get(f"/api/v1/telehealth/assessments?client_id={cid}", headers=headers)
     assert r.status_code == 200
     assert r.json()["total"] == 1
 
@@ -49,7 +49,7 @@ async def test_assessment_rejects_out_of_range_score(client):
         "score": 99,  # too high for PHQ-9 (max 27)
         "administered_at": datetime.now(timezone.utc).isoformat(),
     }
-    r = await client.post("/api/v1/assessments", json=payload, headers=headers)
+    r = await client.post("/api/v1/telehealth/assessments", json=payload, headers=headers)
     assert r.status_code == 422
 
 
@@ -65,7 +65,7 @@ async def test_assessment_rejects_foreign_client_id(client):
         "score": 8,
         "administered_at": datetime.now(timezone.utc).isoformat(),
     }
-    r = await client.post("/api/v1/assessments", json=payload, headers=headers_b)
+    r = await client.post("/api/v1/telehealth/assessments", json=payload, headers=headers_b)
     assert r.status_code == 400
 
 
@@ -75,7 +75,7 @@ async def test_client_trend_includes_assessment_series(client):
     cid = await _make_client(client, headers)
 
     for measure, score in [("phq9", 12), ("gad7", 6)]:
-        r = await client.post("/api/v1/assessments", json={
+        r = await client.post("/api/v1/telehealth/assessments", json={
             "client_id": cid,
             "measure": measure,
             "score": score,
@@ -83,7 +83,7 @@ async def test_client_trend_includes_assessment_series(client):
         }, headers=headers)
         assert r.status_code == 201
 
-    r = await client.get(f"/api/v1/clients/{cid}/trend", headers=headers)
+    r = await client.get(f"/api/v1/telehealth/clients/{cid}/trend", headers=headers)
     body = r.json()
     assert len(body["assessments"]) == 2
     measures = sorted([a["measure"] for a in body["assessments"]])

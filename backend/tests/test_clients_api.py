@@ -29,7 +29,7 @@ async def test_client_crud_flow(client):
     headers = await _auth(client, "dr_a@example.com")
 
     # create
-    r = await client.post("/api/v1/clients", json={
+    r = await client.post("/api/v1/telehealth/clients", json={
         "pseudonym": "Patient A",
         "notes": "weekly check-in",
         "tags": ["anxiety", "weekly"],
@@ -42,27 +42,27 @@ async def test_client_crud_flow(client):
     assert c["last_session_at"] is None
 
     # list
-    r = await client.get("/api/v1/clients", headers=headers)
+    r = await client.get("/api/v1/telehealth/clients", headers=headers)
     assert r.status_code == 200
     assert r.json()["total"] == 1
 
     # patch
-    r = await client.patch(f"/api/v1/clients/{cid}", json={"pseudonym": "Patient A — updated"}, headers=headers)
+    r = await client.patch(f"/api/v1/telehealth/clients/{cid}", json={"pseudonym": "Patient A — updated"}, headers=headers)
     assert r.status_code == 200
     assert r.json()["pseudonym"] == "Patient A — updated"
 
     # delete
-    r = await client.delete(f"/api/v1/clients/{cid}", headers=headers)
+    r = await client.delete(f"/api/v1/telehealth/clients/{cid}", headers=headers)
     assert r.status_code == 204
 
-    r = await client.get(f"/api/v1/clients/{cid}", headers=headers)
+    r = await client.get(f"/api/v1/telehealth/clients/{cid}", headers=headers)
     assert r.status_code == 404
 
 
 @pytest.mark.asyncio
 async def test_session_links_to_client_and_appears_in_trend(client):
     headers = await _auth(client, "dr_b@example.com")
-    r = await client.post("/api/v1/clients", json={"pseudonym": "Patient B"}, headers=headers)
+    r = await client.post("/api/v1/telehealth/clients", json={"pseudonym": "Patient B"}, headers=headers)
     cid = r.json()["id"]
 
     started = datetime.now(timezone.utc) - timedelta(minutes=20)
@@ -74,22 +74,22 @@ async def test_session_links_to_client_and_appears_in_trend(client):
             "ended_at":   (started + timedelta(minutes=i, seconds=30)).isoformat(),
             "frames": [_frame(0, top), _frame(2000, top)],
         }
-        r = await client.post("/api/v1/sessions", json=payload, headers=headers)
+        r = await client.post("/api/v1/telehealth/sessions", json=payload, headers=headers)
         assert r.status_code == 201
 
     # client now reports 3 sessions
-    r = await client.get(f"/api/v1/clients/{cid}", headers=headers)
+    r = await client.get(f"/api/v1/telehealth/clients/{cid}", headers=headers)
     assert r.json()["session_count"] == 3
 
     # filter sessions by client
-    r = await client.get(f"/api/v1/sessions?client_id={cid}", headers=headers)
+    r = await client.get(f"/api/v1/telehealth/sessions?client_id={cid}", headers=headers)
     assert r.status_code == 200
     items = r.json()["items"]
     assert len(items) == 3
     assert all(it["client_id"] == cid for it in items)
 
     # trend
-    r = await client.get(f"/api/v1/clients/{cid}/trend", headers=headers)
+    r = await client.get(f"/api/v1/telehealth/clients/{cid}/trend", headers=headers)
     assert r.status_code == 200
     body = r.json()
     assert len(body["points"]) == 3
@@ -104,7 +104,7 @@ async def test_session_rejects_foreign_client_id(client):
     headers_b = await _auth(client, "dr_b2@example.com")
 
     # A creates a client
-    r = await client.post("/api/v1/clients", json={"pseudonym": "Patient X"}, headers=headers_a)
+    r = await client.post("/api/v1/telehealth/clients", json={"pseudonym": "Patient X"}, headers=headers_a)
     a_client_id = r.json()["id"]
 
     # B tries to create a session referencing A's client
@@ -116,5 +116,5 @@ async def test_session_rejects_foreign_client_id(client):
         "ended_at":   (started + timedelta(seconds=10)).isoformat(),
         "frames": [_frame(0, "happy")],
     }
-    r = await client.post("/api/v1/sessions", json=payload, headers=headers_b)
+    r = await client.post("/api/v1/telehealth/sessions", json=payload, headers=headers_b)
     assert r.status_code == 400

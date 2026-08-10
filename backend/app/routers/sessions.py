@@ -34,6 +34,22 @@ router = APIRouter(prefix="/sessions", tags=["sessions"])
 MAX_FRAMES_PER_SESSION = 1800   # 1 hr at 0.5 Hz — generous upper bound
 
 
+def _as_utc(dt: Optional[datetime]) -> Optional[datetime]:
+    """Return `dt` as an offset-aware UTC datetime, or None.
+
+    Datetimes read back from MongoDB are naive (BSON stores UTC without an
+    offset) while datetimes parsed from client ISO strings are usually
+    offset-aware. Arithmetic across the two raises TypeError, so normalise
+    at every boundary where DB and request values meet. Naive input is
+    treated as UTC, which is what the writers store.
+    """
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 @router.get("/config")
 async def sessions_config() -> dict:
     """Lightweight feature flags the frontend reads at page load.
@@ -146,8 +162,12 @@ async def finalize_session(
                 f"too many frames (max {MAX_FRAMES_PER_SESSION})",
             )
         frames_dump = [f.model_dump() for f in payload.frames]
-        started_at = existing["started_at"]
-        ended_at = payload.ended_at or existing.get("ended_at") or started_at
+        # `started_at` comes back from Mongo as a naive UTC datetime (BSON
+        # has no offset), while `payload.ended_at` is offset-aware when the
+        # client sends an ISO string with a zone. Normalise both before
+        # subtracting — mixing the two raises TypeError.
+        started_at = _as_utc(existing["started_at"])
+        ended_at = _as_utc(payload.ended_at or existing.get("ended_at")) or started_at
         duration_ms = int((ended_at - started_at).total_seconds() * 1000)
         if duration_ms < 0:
             duration_ms = 0
