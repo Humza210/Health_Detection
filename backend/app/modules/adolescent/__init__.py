@@ -1,5 +1,5 @@
 """
-Adolescent — module 3 of the Tessera platform.
+Adolescent — the second module registered in the Tessera platform shell.
 
 Decision-support for school counselors screening high-school students
 for affective state: social anxiety, school stress, low mood,
@@ -18,14 +18,22 @@ Outputs (per screening):
   * optional student-facing coping exercises (paced breathing, cognitive
     reframe, behavioural activation, sleep hygiene, I-statements)
 
-Phase A (this release): scaffold + stub models that aggregate the
-Telehealth FER pipeline outputs and cheap voice-text proxies. The
-end-to-end screening flow is demonstrable but the constructs are
-not yet trained.
+Trained Keras checkpoints ship for all three heads and are loaded at
+runtime from backend/ml/checkpoints/adolescent/:
 
-Phase B (in progress): from-scratch CNN-LSTM face-temporal model
-(C++ pybind11 ring-buffer for the embedding sequence) + CNN over
-log-mel spectrograms feeding an LSTM voice-paralinguistic head.
+  * age_estimator.keras  — services/age_gate.py (warmed in a background
+    task ~10 s after boot by app.main._warm_adolescent_models)
+  * face_construct.keras — services/face_construct_keras.py (lazy-loaded
+    on first inference to stay inside the 512 MB instance)
+  * voice_construct.keras — services/voice_construct_keras.py (same)
+
+Each loader degrades to the earlier heuristic path if its checkpoint is
+missing or fails to load, so the module still answers without weights on
+disk.
+
+Next: replace the face-temporal path with a CNN-LSTM over the embedding
+sequence (C++ pybind11 ring-buffer, cpp_modules_audio) rather than
+per-frame aggregation.
 """
 from __future__ import annotations
 
@@ -42,8 +50,9 @@ DESCRIPTION = (
     "Detects social anxiety, school stress, low mood, withdrawal, "
     "irritability, sleep distress, peer conflict, and somatic signals; "
     "surfaces counselor recommendations and optional self-guided "
-    "coping exercises. Phase A scaffold — Phase B replaces the stub "
-    "models with from-scratch CNN-LSTM stacks."
+    "coping exercises. Trained age-gate, face-construct and "
+    "voice-construct heads load from ml/checkpoints/adolescent/, each "
+    "degrading to a heuristic path if its checkpoint is unavailable."
 )
 
 
@@ -81,7 +90,8 @@ class AdolescentModule:
                 "version": self.info.version,
                 "description": self.info.description,
                 "audience": self.info.audience,
-                "phase": "A (scaffold; models stubbed pending Phase B)",
+                "phase": "B (trained face / voice / age-gate heads loaded "
+                         "from checkpoints, heuristic fallback per head)",
             }
 
         router.include_router(screenings.router)

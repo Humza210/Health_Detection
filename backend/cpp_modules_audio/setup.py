@@ -4,9 +4,10 @@ setuptools entry point for the agile_audio C++ extension.
 Builds the Tessera audio kernel — log-mel spectrogram extractor + DSA
 primitives (RingBuffer, TopKHeap) — into a single pybind11 extension
 module loaded at runtime by the Adolescent voice-paralinguistic
-pipeline. Optional at runtime: voice_paralinguistic.py auto-falls-back
-to a NumPy / librosa path if the extension isn't importable, so a
-failed build doesn't break the deploy.
+pipeline. Built by default — requirements.txt lists ./cpp_modules_audio
+as a path requirement. If the extension isn't importable,
+services/audio_features.py auto-falls-back to a NumPy / librosa path, so
+a failed build doesn't break the deploy.
 """
 from __future__ import annotations
 

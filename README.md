@@ -17,8 +17,14 @@ would otherwise slip past. Decision support, not diagnosis.
 |---|---|---|---|
 | **Telehealth** | live | Facial affect, transcript risk-language (C-SSRS), longitudinal outcomes, SOAP notes | Licensed therapists |
 | **Adolescent** | live | Multimodal face + voice screening for social anxiety / stress / withdrawal (bilingual EN + ES) | School counselors |
-| **Neuro** | live (Phase A.4) | Prodromal Parkinson's — voice acoustic ensemble + facial-hypomimia head | Primary care + neurology |
+| **Neuro** | API only (Phase A.5) | Prodromal Parkinson's — voice acoustic ensemble + facial-hypomimia head + late fusion | Primary care + neurology |
 | **Cortex (EEG)** | planned | EEG-based ADHD + abnormality screening | Neurodevelopmental clinicians |
+
+"API only" means the backend endpoints are mounted and tested but no UI
+ships: `frontend/src/modules/index.jsx` registers Neuro with
+`status: 'planned'` and no component, and `App.jsx` mounts only modules
+that are both `live` and have one — so there is no `/neuro` route in the
+browser. Reach it via the API (see `/docs`).
 
 See [MODULES.md](./MODULES.md) for the module architecture and how a new
 module is wired into the platform shell.
@@ -27,11 +33,67 @@ module is wired into the platform shell.
 
 - **Neuro / Parkinson's voice screening:** a multi-task MLP + XGBoost ensemble
   over a 26-d acoustic feature contract, trained on three open PD voice
-  corpora (UCI Little, UCI Telemonitoring, Sakar 2018; ~325 unique subjects)
-  achieves **AUC 0.978 ± 0.009 on subject-disjoint 5-fold cross-validation** —
-  beating the Sakar 2018 single-corpus baseline (0.88). Training is fully
-  reproducible from `backend/ml/neuro/colab_train_pd_voice_v2.ipynb`. See
-  [`paper/`](./paper/) for the manuscript.
+  corpora (UCI Little, UCI Telemonitoring, Sakar 2018; 325 biological
+  subjects, 6 826 recordings) reported **AUC 0.978 ± 0.009 on 5-fold
+  cross-validation grouped by subject id** — against the Sakar 2018
+  single-corpus baseline (0.88). See [`paper/`](./paper/) for the
+  manuscript and
+  [`backend/ml/neuro/README.md`](./backend/ml/neuro/README.md) for the
+  training runbook.
+
+  **Read that number with two caveats, and see "Reproducing the AUC
+  figure" below before citing it.**
+
+  1. *The grouping is not fully subject-disjoint.* The split
+     (`colab_train_pd_voice_v2.ipynb` cell 16) is
+     `GroupKFold(groups=subjects_full)`, and the group key is built in
+     cell 12 from each corpus's id column. For Telemonitoring
+     (`subject#`, 42 groups) and Sakar 2018 (`id`, 252 groups) that key
+     is the subject. For UCI Little the column is `name`, whose values
+     are per-*recording* (`phon_R01_S01_1`, `phon_R01_S01_2`, …), so its
+     195 rows from 31 people become 195 groups and one person's
+     recordings can land on both sides of a fold. The pipeline therefore
+     forms 489 groups, not 325. Little is 2.9% of rows, so the direct
+     effect is small — but it is the same recording-level leak the
+     manuscript identifies as the flaw in prior work.
+  2. *Corpus identity is close to a label, and is readable from the
+     features.* Telemonitoring has no status column, so cell 12 labels
+     all 5 875 of its rows PD; the pooled set is ~96% PD. Feature
+     coverage differs by corpus — `f0_mean`/`f0_min`/`f0_max` come only
+     from Little, `mfcc_mean_1..5` only from Sakar 2018 — so "neither
+     present" identifies Telemonitoring, which is 100% PD. Grouping by
+     subject does not break this: subjects nest inside corpora, so every
+     fold sees all three corpora on both sides. An unknown share of the
+     0.978 is this shortcut rather than dysphonia. A leave-one-corpus-out
+     evaluation is the check that would separate them; it has not been
+     run.
+
+  **Reproducing the AUC figure.** It is *not* reproducible from what is
+  committed. The notebook is stored with **no cell outputs**, so the
+  figure appears nowhere in it — its provenance is the commit subject of
+  `e1e600c`, which cell 22 generates automatically from the run's
+  `ens_auc`. The committed checkpoints cannot be used to recompute it
+  either: they come from cell 20, which trains on all data with no fold
+  held out. To regenerate it you need to re-run the training:
+
+  1. *Data.* Nothing is vendored. UCI 174 (Little) and 189
+     (Telemonitoring) are fetched by `ucimlrepo` from
+     `archive.ics.uci.edu` — no credentials, but outbound access to that
+     host is required. Sakar 2018 comes from the Kaggle mirror
+     `dipayanbiswas/parkinsons-disease-speech-signal-features`, which
+     needs a `kaggle.json` API token (cell 8 uploads it interactively).
+  2. *Cells to run,* in order, in Colab on a CPU runtime: **2** (deps),
+     **6** (clone the repo for `keras_models.py`; prompts for a GitHub
+     PAT), **8** (Kaggle credentials), **10** (download), **12** (map to
+     the 26-d contract), **14** (assemble arrays), **16** (build the
+     folds), **18** (per-fold MLP + XGBoost; this is the cell that prints
+     `ens_auc` mean ± std — the reported figure). Cells 4, 20 and 22 are
+     only needed to save and push new checkpoints; cell 24 (mPower) is
+     unrun scaffolding and requires separate Synapse authorization.
+  3. *Expect drift.* Cell 18 seeds only the augmentation
+     (`augment_features(seed=fold_idx)`); Keras initialization, shuffling
+     and XGBoost subsampling are unseeded, so fold metrics vary run to
+     run. `GroupKFold` itself is deterministic.
 - **Streaming risk surveillance:** a stateful Aho-Corasick scanner with a
   native C++17 sliding-window densitometer detects C-SSRS-aligned risk
   language *during* a live session, with a mid-session escalation rule.
@@ -106,9 +168,11 @@ Each telehealth session in Tessera produces:
    language switching for code-switching speakers. The Adolescent module's
    voice prompts are bilingual.
 10. **Prodromal Parkinson's screening (Neuro module).** A voice acoustic
-    ensemble (`POST /api/v1/neuro/screens/voice`, AUC 0.978) plus a
+    ensemble (`POST /api/v1/neuro/screens/voice`, AUC 0.978 — see the
+    caveats under [Research outputs](#research-outputs)) plus a
     facial-hypomimia head (`/screens/face`, dense optical flow over the
-    face crop, after Bandini et al. *Cortex* 2017). The defensible
+    face crop, after Bandini et al. *Cortex* 2017), combined by
+    `POST /screens/fuse` into a single risk band. The defensible
     contribution is the *fusion* — voice-only PD screening is already
     FDA-cleared elsewhere; voice + facial-hypomimia is open whitespace.
 
@@ -218,6 +282,51 @@ cp ../.env.example ../.env  # then edit
 uvicorn app.main:app --reload --port 8000
 ```
 
+### Native modules
+
+The three C++17 / pybind11 extensions are **not opt-in** — they are listed
+as path requirements in `backend/requirements.txt`:
+
+```
+./cpp_modules
+./cpp_modules_audio
+./cpp_modules_risk
+```
+
+so the `pip install -r requirements.txt` above builds and installs them,
+and so does `.do/app.yaml`'s `build_command`. The deployed image runs the
+native kernels, not the Python parity implementations. Build deps
+(gcc/g++, Python headers) ship with the DO Python buildpack; pybind11 is
+pulled per-extension via `build-system.requires` in each `pyproject.toml`.
+
+Every extension still has a pure-Python parity implementation
+(`services/preprocessor.py`, `services/risk_window.py`,
+`modules/adolescent/services/audio_features.py`) that is selected
+automatically if the import fails, so a broken toolchain degrades rather
+than breaking the deploy. That fallback is the safety net, not the
+default.
+
+To build them on their own, without reinstalling the whole dependency
+set:
+
+```bash
+cd backend
+make native          # pip install ./cpp_modules ./cpp_modules_audio ./cpp_modules_risk
+make native-verify   # import all three; non-zero exit if any is missing
+```
+
+Equivalently, without make:
+
+```bash
+cd backend
+pip install ./cpp_modules ./cpp_modules_audio ./cpp_modules_risk
+python -c "import agile_image, agile_audio, tessera_risk"
+```
+
+To confirm which path a running backend took, check the startup log —
+`services/preprocessor.py` logs `Using native C++ image preprocessor` or
+`Native C++ preprocessor unavailable — using NumPy fallback`.
+
 ### Frontend
 ```bash
 cd frontend
@@ -247,10 +356,12 @@ A working `.do/app.yaml` ships in the repo. To deploy on DigitalOcean:
 4. Deploy. Verify with
    `curl https://<your-app>.ondigitalocean.app/api/v1/health/db`.
 
-Cost: backend on `basic-xs` (~$12/mo, 1 GB RAM) + frontend static site
-(free). Set `ENABLE_TRANSCRIPTION=false` on `basic-xs` if you're not
-ready to bump to `basic-s` (2 GB RAM) — Whisper-tiny adds ~600 MB
-resident.
+Cost: `.do/app.yaml` ships `instance_size_slug: basic-xxs` (~$5/mo,
+512 MB RAM) + frontend static site (free). At 512 MB, set
+`ENABLE_TRANSCRIPTION=false` (the spec defaults it to `true`) unless you
+bump the slug — Whisper-tiny adds ~600 MB resident, which does not fit.
+`basic-xs` (~$12/mo, 1 GB) is the smallest slug that holds
+transcription.
 
 ---
 

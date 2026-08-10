@@ -1,18 +1,32 @@
 # Privacy & Compliance Posture
 
-AgileWorld is a **research and decision-support tool** for licensed
-mental-health clinicians running telehealth sessions. This document
-explains what data AgileWorld collects, where it is stored, what laws
+Tessera is a **research and decision-support platform**. This document
+explains what data Tessera collects, where it is stored, what laws
 apply, and what we do and do not claim about compliance.
 
-> **TL;DR.** AgileWorld is **not** a HIPAA-certified product. The
+> **Scope of this document.** Everything below covers the **Telehealth**
+> module only — licensed clinicians running telehealth sessions. Two
+> other modules ship and are **not** covered here:
+>
+> * **Adolescent** (`/api/v1/adolescent/*`, live in the UI) screens
+>   high-school students. It processes minors' face and voice data,
+>   which brings FERPA, COPPA and state student-privacy law into scope
+>   on top of the regimes below. Its data classes, retention and consent
+>   model are not yet documented.
+> * **Neuro** (`/api/v1/neuro/*`, API-only) processes voice and video
+>   for Parkinson's screening.
+>
+> Documenting both is an open task and a prerequisite for the BAA
+> roadmap at the end of this file.
+
+> **TL;DR.** Tessera is **not** a HIPAA-certified product. The
 > architecture is designed to support a HIPAA / BAA path once a Business
-> Associate Agreement is in place. Until then, do not use AgileWorld
+> Associate Agreement is in place. Until then, do not use Tessera
 > with PHI from any covered entity.
 
 ---
 
-## What AgileWorld processes
+## What Tessera processes (Telehealth module)
 
 | Data class | Where it comes from | Where it lives |
 |---|---|---|
@@ -25,7 +39,7 @@ apply, and what we do and do not claim about compliance.
 | Client pseudonyms | Clinician-entered | MongoDB (`clients`) |
 | Consent attestations | Clinician's checkbox click | MongoDB (`sessions.consent` with timestamp) |
 
-We **do not** collect, store, or transmit:
+In this module we **do not** collect, store, or transmit:
 - Patient real names, SSN, address, DOB, contact info
 - Insurance information
 - Diagnosis codes (ICD/DSM)
@@ -36,17 +50,17 @@ We **do not** collect, store, or transmit:
 
 ## Applicable regulations
 
-AgileWorld's architecture is designed with these regimes in mind:
+Tessera's architecture is designed with these regimes in mind:
 
 ### Federal (US)
 
 - **HIPAA (45 CFR Parts 160 & 164)** — applies when a covered entity
-  (licensed therapist, clinic, hospital) uses AgileWorld to process PHI.
-  AgileWorld would act as a Business Associate under §160.103. A BAA is
+  (licensed therapist, clinic, hospital) uses Tessera to process PHI.
+  Tessera would act as a Business Associate under §160.103. A BAA is
   required before any such use; one is not currently signed.
-- **42 CFR Part 2** — applies if AgileWorld is used in a federally-funded
+- **42 CFR Part 2** — applies if Tessera is used in a federally-funded
   substance-use-disorder treatment program. Additional consent
-  requirements beyond HIPAA. AgileWorld is not currently 42 CFR-Part-2
+  requirements beyond HIPAA. Tessera is not currently 42 CFR-Part-2
   certified — do not use in that context.
 
 ### State
@@ -58,13 +72,14 @@ AgileWorld's architecture is designed with these regimes in mind:
   facial-emotion CNN processes biometric data; the consent gate captures
   attestation that informed consent has been obtained.
 - **Illinois — Eavesdropping Statute (720 ILCS 5/14-2)**. Two-party
-  consent for audio recording of private conversations. AgileWorld's
+  consent for audio recording of private conversations. Tessera's
   consent gate requires explicit patient audio consent before audio
   capture is enabled.
 - **California — CCPA / CPRA**. Right to access, right to delete, right
   to opt out of sale. Sensitive personal data (including biometric)
-  carries extra protections. AgileWorld supports right-to-delete via the
-  `DELETE /sessions/{id}` and `DELETE /sessions/{id}/transcript`
+  carries extra protections. Tessera supports right-to-delete via the
+  `DELETE /api/v1/telehealth/sessions/{id}` and
+  `DELETE /api/v1/telehealth/sessions/{id}/transcript`
   endpoints; client / session data is owner-scoped (no cross-tenant
   access).
 - **California — Invasion of Privacy Act §632**. Two-party consent for
@@ -76,7 +91,7 @@ AgileWorld's architecture is designed with these regimes in mind:
 - **Illinois MHDDCA (Mental Health and Developmental Disabilities
   Confidentiality Act)** — stricter protections than HIPAA for mental
   health records in Illinois. Owner-scoped access already aligns; do not
-  use AgileWorld with MHDDCA-covered records without further review.
+  use Tessera with MHDDCA-covered records without further review.
 - **New York SHIELD Act** — reasonable security safeguards for private
   information. Encryption in transit (TLS) is enforced; encryption at
   rest depends on the MongoDB Atlas cluster configuration (see Operator
@@ -84,7 +99,7 @@ AgileWorld's architecture is designed with these regimes in mind:
 
 ### Outside the US
 
-- **GDPR / UK-GDPR** — AgileWorld is not currently configured for EU
+- **GDPR / UK-GDPR** — Tessera is not currently configured for EU
   data residency. Do not use with EU patients without explicit review.
 - **PIPEDA (Canada)** — similar posture.
 
@@ -100,10 +115,10 @@ AgileWorld's architecture is designed with these regimes in mind:
 | Authentication (JWT, bcrypt-hashed passwords) | ✅ |
 | Per-session consent attestation, audit-stamped | ✅ |
 | Audio bytes deleted after STT | ✅ Implemented in `services/transcriber.py` |
-| Audio recording refused without `audio_consent=True` | ✅ Server-side enforced in `/sessions/{id}/transcribe` |
-| Right to delete a transcript | ✅ `DELETE /sessions/{id}/transcript` |
-| Right to delete a session | ✅ `DELETE /sessions/{id}` |
-| Right to delete a client | ✅ `DELETE /clients/{id}` |
+| Audio recording refused without `audio_consent=True` | ✅ Server-side enforced in `/api/v1/telehealth/sessions/{id}/transcribe` |
+| Right to delete a transcript | ✅ `DELETE /api/v1/telehealth/sessions/{id}/transcript` |
+| Right to delete a session | ✅ `DELETE /api/v1/telehealth/sessions/{id}` |
+| Right to delete a client | ✅ `DELETE /api/v1/telehealth/clients/{id}` |
 | Audit log of who accessed what | ❌ Not implemented yet — open task |
 | Automatic session timeout | ❌ JWT expiry only (60 min default) |
 | Multi-factor authentication | ❌ Not implemented |
@@ -113,16 +128,16 @@ AgileWorld's architecture is designed with these regimes in mind:
 
 ---
 
-## What AgileWorld does NOT claim
+## What Tessera does NOT claim
 
-- AgileWorld is **not** HIPAA-compliant in a certified sense. The
+- Tessera is **not** HIPAA-compliant in a certified sense. The
   technical safeguards align with the HIPAA Security Rule's
   *Addressable* and *Required* implementation specs in many places, but
   there is no audit, no signed BAA, and no breach-notification process
   yet.
-- AgileWorld is **not** a medical device under FDA classification. The
+- Tessera is **not** a medical device under FDA classification. The
   CNN outputs are described affect observations, not diagnoses.
-- AgileWorld does **not** make clinical recommendations. The AI clinical
+- Tessera does **not** make clinical recommendations. The AI clinical
   note drafter produces a *draft* that the licensed clinician reviews,
   edits, and signs as the responsible party.
 
@@ -130,7 +145,7 @@ AgileWorld's architecture is designed with these regimes in mind:
 
 ## Roadmap to a HIPAA / BAA-ready posture
 
-These items are required before AgileWorld can responsibly handle PHI
+These items are required before Tessera can responsibly handle PHI
 under a signed BAA:
 
 1. Audit log of every read/write of session, transcript, client, note,
@@ -152,7 +167,7 @@ under a signed BAA:
 
 ## Operator (deployer) responsibilities
 
-The operator running AgileWorld for clinicians is responsible for:
+The operator running Tessera for clinicians is responsible for:
 
 - Configuring MongoDB Atlas with encryption at rest enabled and a
   reasonable backup policy.
@@ -170,7 +185,7 @@ The operator running AgileWorld for clinicians is responsible for:
 
 ## Clinician (end-user) responsibilities
 
-The licensed clinician using AgileWorld is responsible for:
+The licensed clinician using Tessera is responsible for:
 
 - Obtaining informed written consent from each patient for
   webcam-based affect analysis (BIPA + HIPAA).

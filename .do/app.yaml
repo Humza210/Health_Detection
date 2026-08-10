@@ -4,7 +4,8 @@
 #   1. Push this file to main (Claude does this for you).
 #   2. In the DO dashboard: Create App -> Import App Spec -> point at this file
 #      OR paste the contents.
-#   3. Fill in the two secrets when DO prompts: MONGODB_URI, JWT_SECRET_KEY.
+#   3. Fill in the three secrets when DO prompts: MONGODB_URI,
+#      JWT_SECRET_KEY, ANTHROPIC_API_KEY.
 #   4. Deploy. Verify with `curl https://<your-app>.ondigitalocean.app/api/v1/health/db`.
 #
 # Cost: backend on basic-xxs ($5/mo) + frontend Static Site (free).
@@ -20,6 +21,20 @@ services:
       branch: main
       deploy_on_push: true
     environment_slug: python
+    # requirements.txt lists ./cpp_modules, ./cpp_modules_audio and
+    # ./cpp_modules_risk as path requirements, so this single pip install
+    # also compiles the three C++17 / pybind11 extensions. source_dir is
+    # `backend`, which is what those relative paths resolve against.
+    #
+    # If a build ever needs to be gated on the native path actually being
+    # present — rather than silently degrading to the Python parity
+    # implementations — append the verify target, which exits non-zero
+    # when any extension is missing:
+    #
+    #   build_command: pip install --no-cache-dir -r requirements.txt && make native-verify && python scripts/download_yunet.py
+    #
+    # Left off by default so a toolchain regression degrades instead of
+    # failing the deploy.
     build_command: pip install --no-cache-dir -r requirements.txt && python scripts/download_yunet.py
     run_command: uvicorn app.main:app --host 0.0.0.0 --port 8080
     http_port: 8080

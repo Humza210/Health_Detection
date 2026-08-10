@@ -1,5 +1,5 @@
 """
-Neuro — module 4 of the Tessera platform.
+Neuro — the third module registered in the Tessera platform shell.
 
 Multimodal early-detection screening for prodromal neurological
 disease, starting with Parkinson's disease (PD). Designed to extend
@@ -33,16 +33,25 @@ Outputs (per screen):
   * Voice-side UPDRS-III item-18 (speech) severity estimate (0..4
     regression).
   * Face-side hypomimia score (0..1).
-  * Multimodal late-fusion: PD-risk band {minimal, watch, refer}.
+  * Multimodal late-fusion: PD-risk band {minimal, watch, refer,
+    urgent-refer} — see services/pd_fusion.py::risk_to_band.
 
-Phase A.1 (this release): module scaffold + keras model architecture
-for the voice regression head. The training notebook
-backend/ml/neuro/colab_train_pd_voice.ipynb trains the head on the
-UCI Sakar (188 PD / 64 HC) + Czech (Rusz CC BY 4.0) corpora.
+Phase A.5 (this release): all three screens are live —
+POST /screens/voice (MLP + XGBoost acoustic ensemble),
+POST /screens/face (optical-flow hypomimia), and POST /screens/fuse
+(transparent late fusion, voice 0.65 / face 0.35). The voice head is
+trained by backend/ml/neuro/colab_train_pd_voice_v2.ipynb on UCI 174
+(Little) + UCI 189 (Telemonitoring) + the Sakar 2018 Kaggle mirror;
+checkpoints live in backend/ml/checkpoints/neuro/. The reported
+AUC 0.978 +/- 0.009 carries two documented caveats (partial
+recording-level grouping in UCI 174, and a corpus/label confound) —
+see the Research outputs section of the root README before citing it.
 
-Phase A.2 onward: facial-expressivity head, late-fusion composer,
-opt-in WebSocket screen, prospective academic-partner pilot,
-FDA Q-Submission.
+There is no frontend route for this module yet; it is API-only.
+
+Phase A.5.2 onward: a learned late-fusion head once a cohort with both
+modalities labeled per subject exists, opt-in WebSocket screen,
+prospective academic-partner pilot, FDA Q-Submission.
 
 This module is decision support, NOT a diagnosis. Every output is
 labelled adjunctive and routed to a licensed neurologist for
@@ -61,8 +70,8 @@ VERSION = "0.1.0"
 DESCRIPTION = (
     "Multimodal prodromal-Parkinson's screening — voice acoustic head "
     "(jitter / shimmer / HNR / MFCC / PPE) plus facial-expressivity "
-    "hypomimia head, fused into an adjunctive PD-risk band. Phase A.1 "
-    "scaffold; voice head is in training, face head and fusion follow."
+    "hypomimia head, fused into an adjunctive PD-risk band. Phase A.5 — "
+    "voice, face and fusion screens are all live; API-only, no UI yet."
 )
 
 
