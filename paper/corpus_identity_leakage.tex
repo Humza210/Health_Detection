@@ -1,0 +1,335 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage[margin=0.85in]{geometry}
+\usepackage{times}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{authblk}
+\usepackage{titlesec}
+\titleformat{\section}{\normalfont\large\bfseries}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalfont\normalsize\bfseries}{\thesubsection}{0.6em}{}
+\setlength{\parskip}{0.25em}
+
+\title{\vspace{-2em}\bfseries Corpus Identity, Not Dysphonia: Why Pooled Parkinson's
+Voice Benchmarks Report Inflated Accuracy}
+\author[ ]{Hamza Amjad}
+\affil[ ]{\small Northeastern Illinois University \quad \texttt{shamza1k99@gmail.com}}
+\date{}
+
+\begin{document}
+\twocolumn[\maketitle
+\begin{abstract}
+\noindent Pooling the publicly available Parkinson's disease (PD) voice corpora is a
+common strategy for increasing sample size in acoustic PD screening. We show that
+this practice produces severely inflated performance estimates, and we identify the
+mechanism. Combining three widely used corpora---UCI Parkinsons (Little), UCI
+Parkinsons Telemonitoring, and the Sakar 2018 speech-feature set---yields 6{,}826
+recordings at a 96.5\% positive rate, on which a gradient-boosted classifier reports
+AUC 0.979. Under leave-one-corpus-out evaluation the same model performs at or below chance
+(0.439 and 0.598). Within a single corpus with subject-disjoint folds it achieves
+approximately 0.76. We attribute the gap to three compounding effects: a
+subject-grouping error in the Little corpus, whose recording identifiers are mistaken
+for subject identifiers; a class-composition artifact, as Telemonitoring carries no
+diagnostic label column and is uniformly positive while contributing 86\% of pooled
+rows; and, most consequentially, corpus identity being perfectly recoverable from the
+acoustic features themselves (AUC 0.999--1.000 from the 16 features shared across all
+corpora). Because corpus is nearly collinear with the label, a model nominally
+detecting dysphonia can reach ceiling performance by detecting recording protocol. A
+control classifier using only the missingness mask attains AUC 0.943 at balanced
+accuracy exactly 0.500. We release a reproducible harness implementing eight
+evaluation protocols and recommend a reporting standard for pooled clinical corpora.
+\end{abstract}
+\vspace{1em}]
+
+\section{Introduction}
+Acoustic analysis of sustained phonation is an attractive candidate for low-cost
+Parkinson's disease screening, and the public availability of several labelled corpora
+\cite{little2007,tsanas2010,sakar2019} has made it a well-populated benchmark task.
+Reported performance varies widely. Studies that evaluate with subject-disjoint
+folds on a single corpus report accuracies in the range 77--88\%~\cite{gunduz2019,
+escobar2023}, while substantially higher figures are common elsewhere in the
+literature. Gunduz~\cite{gunduz2019} observes that most related studies use
+cross-validation that does not separate individuals, and reports that accuracy rates
+``dramatically decrease'' once leave-one-person-out validation is applied.
+
+Because each individual corpus is small (31 to 252 subjects), a common strategy is to
+pool them. Feature schemas are mapped to a shared contract, missing features are
+imputed, and the combined table is evaluated with grouped cross-validation. The pooled
+set is larger and, on its face, more diverse.
+
+This paper argues that pooling these particular corpora introduces a shortcut so strong
+that it dominates the reported metric. We do not claim that subject-level leakage is a
+novel observation; it is well known, and Kapoor and Narayanan~\cite{kapoor2023}
+document leakage across 17 scientific fields and 294 papers. Nor is shortcut learning
+itself new~\cite{geirhos2020}. Our contribution is to quantify the specific failure
+modes present when these three corpora are combined, and to demonstrate the dominant
+mechanism directly rather than by inference.
+
+\noindent Our contributions:
+\begin{enumerate}\itemsep0em
+\item A quantified decomposition of the gap between pooled and honest performance
+estimates (0.979 vs.\ approximately 0.76 AUC).
+\item A direct demonstration that corpus identity is perfectly recoverable from shared
+acoustic features (AUC 0.999--1.000), explaining why restricting to the feature
+intersection does not remove the shortcut.
+\item A control showing that the missingness mask alone attains AUC 0.943 at balanced
+accuracy 0.500.
+\item An open reproducible harness and a recommended reporting protocol.
+\end{enumerate}
+
+\section{Data}
+We use three public corpora, retrieved programmatically
+(Table~\ref{tab:data}): the Little corpus~\cite{little2007}, the Telemonitoring
+corpus~\cite{tsanas2010}, and the Sakar 2018 speech-feature set~\cite{sakar2019}.
+
+\begin{table}[t]\centering\small
+\caption{Pooled dataset composition.}\label{tab:data}
+\begin{tabular}{lrrr}
+\toprule
+Corpus & Rows & Subjects & Pos.\ rate \\
+\midrule
+Little & 195 & 31 & 0.754 \\
+Sakar 2018 & 756 & 252 & 0.746 \\
+Telemonitoring & 5{,}875 & 42 & 1.000 \\
+\midrule
+\textbf{Pooled} & \textbf{6{,}826} & \textbf{325} & \textbf{0.965} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Each corpus is mapped onto a canonical 26-dimensional acoustic feature contract
+(jitter, shimmer, harmonicity, fundamental-frequency, MFCC, and nonlinear measures) by
+column alias. Features absent from a corpus are recorded as missing and imputed.
+
+Two properties drive the results that follow. \textbf{Telemonitoring is uniformly
+positive:} it provides motor-UPDRS scores for PD patients only, contains no healthy
+controls, and has no status column. Pipelines that assign a positive label in the
+absence of a status column---a reasonable default in isolation---make 86\% of the
+pooled data positive by construction. \textbf{Feature coverage differs by corpus:}
+fundamental-frequency features appear only in Little, MFCC means only in Sakar, and
+sixteen features (jitter and shimmer families, HNR, NHR, PPE, DFA, RPDE) in all three.
+
+\subsection{A subject-grouping hazard}
+The Little corpus has no explicit subject column. Subject identity is encoded inside a
+recording identifier of the form \texttt{phon\_R01\_S01\_1}, where the \texttt{S}-token
+denotes the subject and the trailing digit the recording index. A grouping key selected
+by searching for the first column named \texttt{subject}, \texttt{id},
+\texttt{patient\_id}, or \texttt{name} will select \texttt{name} and therefore group by
+\emph{recording}, treating 195 recordings from 31 people as 195 independent subjects.
+
+We also note a data-loading hazard: the \texttt{ucimlrepo} client strips parenthetical
+suffixes from column names, so \texttt{MDVP:Jitter(\%)} and \texttt{MDVP:Jitter(Abs)}
+are both returned as \texttt{MDVP:Jitter}. Pipelines resolving duplicate names by
+dropping later occurrences silently discard the second feature. We restore canonical
+names positionally.
+
+\section{Evaluation protocols}
+All protocols use the same model (gradient-boosted trees, fixed hyperparameters) and
+the same five folds. Only the split and the feature set change, so differences are
+attributable to the evaluation procedure. Every protocol is run over five random
+seeds; reported values are means across seeds. Seed-to-seed variation is negligible
+for the pooled protocols (std $<0.001$ AUC), so tabulated uncertainties are
+fold-level, which is the quantity that limits interpretation.
+
+\begin{description}\itemsep0em
+\item[A. Leaky] Grouping by the raw identifier column; imputation fitted on all data
+before splitting.
+\item[B. Grouped] Little regrouped to its 31 true subjects; imputation still global.
+\item[C. Clean] Correct grouping and imputation fitted inside each training fold.
+\item[D. LOCO] Train on two corpora, evaluate on the third.
+\item[E. Missingness control] Predict the label from the binary missingness mask alone.
+\item[F. Intersection] The 16 features present in every corpus, correct grouping,
+in-fold imputation.
+\item[G. Within-corpus] Train and evaluate inside a single corpus, subject-disjoint.
+\item[H. Corpus-identity probe] Predict \emph{corpus membership} from the 16 shared
+features, discarding the diagnostic label.
+\end{description}
+
+\section{Results}
+
+\begin{table}[t]\centering\small
+\caption{Pooled protocols. Mean over 5 seeds; $\pm$ is std over folds.}\label{tab:pooled}
+\begin{tabular}{lccc}
+\toprule
+Protocol & AUC & PR-AUC & Bal.\ acc \\
+\midrule
+A. Leaky        & $0.979 \pm .008$ & 0.999 & $0.738 \pm .031$ \\
+B. Grouped      & $0.970 \pm .011$ & 0.999 & $0.695 \pm .069$ \\
+C. Clean        & $0.970 \pm .011$ & 0.999 & $0.693 \pm .074$ \\
+E. Missingness  & $0.943 \pm .016$ & 0.996 & $\mathbf{0.500 \pm .000}$ \\
+F. Intersection & $0.962 \pm .011$ & 0.998 & $0.656 \pm .049$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]\centering\small
+\caption{Transfer, within-corpus, and corpus-identity probe (AUC). LOCO $\pm$ is over seeds; others over folds.}\label{tab:transfer}
+\begin{tabular}{llc}
+\toprule
+Protocol & Corpus & AUC \\
+\midrule
+D. LOCO & Little & $0.439 \pm .041$ \\
+D. LOCO & Sakar 2018 & $0.598 \pm .025$ \\
+D. LOCO & Telemonitoring & undefined \\
+\midrule
+G. Within & Little & $0.754 \pm .225$ \\
+G. Within & Sakar 2018 & $0.761 \pm .072$ \\
+G. Within & Telemonitoring & undefined \\
+\midrule
+H. Corpus ID & Little & $\mathbf{1.000 \pm .000}$ \\
+H. Corpus ID & Sakar 2018 & $\mathbf{0.999 \pm .001}$ \\
+H. Corpus ID & Telemonitoring & $\mathbf{0.999 \pm .001}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Reading the tables}
+\textbf{The subject leak is real but small.} Correcting Little's grouping moves AUC by
+0.009 (A$\to$B). Balanced accuracy moves more, 0.738 to 0.695, reflecting that
+recording-level leakage inflates a rank metric less than threshold behaviour. Moving
+imputation inside the fold changes almost nothing (B$\to$C)---a consequence of median
+imputation on a large pooled set, not a general licence to impute globally.
+
+\textbf{AUC is uninformative at this class ratio.} Gunduz~\cite{gunduz2019} makes a
+related argument for reporting F-measure and Matthews correlation alongside accuracy
+under skewed class distributions; our results show the same concern applies to AUC. Protocol E predicts the label from
+missingness alone at AUC 0.943 while achieving balanced accuracy of exactly 0.500: it
+assigns the positive class to everything and separates nothing. Any pooled result on
+this benchmark reported as AUC alone should be treated as unevaluated.
+
+\textbf{The shortcut is not the missingness pattern.} Protocol F removes that signal by
+restricting to shared features, and AUC falls only from 0.971 to 0.963.
+
+\textbf{The shortcut is corpus identity carried in the feature values.} Protocol H
+recovers corpus membership from those same 16 features at AUC 0.999--1.000. Because
+Telemonitoring is uniformly positive and constitutes 86\% of pooled rows, corpus
+membership is nearly sufficient to determine the label. A classifier optimising a
+diagnostic objective can therefore reach 0.96 AUC by learning to recognise recording
+protocol, population, and acquisition conditions---none of which generalise.
+
+\textbf{Transfer confirms it.} Leave-one-corpus-out performance is at or below chance,
+and on Little it is reliably \emph{below} chance ($0.439 \pm 0.041$ across seeds): a
+model trained on Telemonitoring and Sakar ranks Little's PD subjects as \emph{less}
+likely to be positive than its controls. Anti-correlated transfer is what one expects
+when the learned decision rule encodes acquisition conditions rather than pathology.
+
+\textbf{The honest estimate is approximately 0.76}, from within-corpus evaluation with
+subject-disjoint folds. This is consistent with the range reported by studies that
+evaluate carefully on a single corpus: 0.869 accuracy on Sakar under
+leave-one-person-out validation~\cite{gunduz2019}, and up to 88\% on an independently
+collected corpus~\cite{escobar2023}. We stress the fold-level uncertainty: on Little, with 31
+subjects across five folds, the standard deviation is $0.225$. The point estimate
+should not be read as precise; it should be read as clearly separated from 0.97.
+
+\section{Discussion}
+The failure is not that any single corpus is flawed; each is internally coherent. It
+arises from combining corpora whose acquisition conditions differ systematically and
+whose label distributions differ severely, then evaluating with a procedure that never
+asks the model to cross a corpus boundary.
+
+This is shortcut learning in the sense of Geirhos et al.~\cite{geirhos2020}: a
+decision rule that performs well on the benchmark and fails under any shift that
+breaks the correlation it exploits. Two features make this case deceptive. First, the
+practice that causes the problem---pooling to increase sample size---is normally sound
+and often explicitly encouraged. Second, the standard defensive measure, subject-disjoint grouped
+cross-validation, is \emph{applied} here and still fails, because the leak is not at
+the subject level. Grouping by subject prevents the same person from spanning a fold;
+it does nothing about the same corpus spanning a fold, and subjects nest within
+corpora.
+
+We suggest the corpus-identity probe as a cheap, general diagnostic for any pooled
+clinical dataset. It requires no labels, runs in seconds, and answers a question
+grouped cross-validation cannot: is the provenance of a sample recoverable from its
+features? Where it is, and where provenance correlates with outcome, reported
+performance should be assumed contaminated until leave-one-source-out results are
+shown.
+
+\section{Recommendations}
+\begin{enumerate}\itemsep0em
+\item Report leave-one-corpus-out performance; pooled cross-validation alone is not
+evidence of generalisation.
+\item Report balanced accuracy, sensitivity, and specificity alongside AUC, and report
+the class ratio.
+\item Run a corpus-identity probe and report it.
+\item State the subject-grouping key explicitly and verify the group count against the
+documented subject count.
+\item Treat Telemonitoring as a severity-regression corpus, not a classification
+corpus; it was published for UPDRS prediction~\cite{tsanas2010}, and contains no
+controls.
+\end{enumerate}
+
+\section{Limitations}
+Within-corpus estimates rest on small samples (31 and 252 subjects), and the Little
+estimate has a wide fold-level standard deviation ($0.225$); it establishes an order
+of magnitude, not a precise value. We evaluate a single model family with fixed
+hyperparameters across five seeds. We do not evaluate mPower or other large-scale collections. We make
+no claim about the clinical validity of acoustic PD screening in general; our claim is
+confined to what these pooled benchmarks measure.
+
+\section{Reproducibility}
+The complete harness implementing all eight protocols is available at
+\url{https://github.com/Humza210/tessera}. All corpora are retrieved programmatically
+from public sources at runtime; no data is redistributed. \texttt{results.json} is
+included in the repository.
+
+\section*{Disclosure}
+The author used an AI assistant for experiment code drafting and manuscript editing.
+All experiments were designed, executed, and verified by the author, who takes full
+responsibility for the content of this paper.
+
+\bibliographystyle{plain}
+\begin{thebibliography}{9}
+
+\bibitem{little2007}
+M.~A. Little, P.~E. McSharry, S.~J. Roberts, D.~A.~E. Costello, and I.~M. Moroz.
+Exploiting nonlinear recurrence and fractal scaling properties for voice disorder
+detection. \emph{BioMedical Engineering OnLine}, 6(1):23, 2007.
+doi:10.1186/1475-925X-6-23.
+
+\bibitem{tsanas2010}
+A.~Tsanas, M.~A. Little, P.~E. McSharry, and L.~O. Ramig.
+Accurate telemonitoring of Parkinson's disease progression by noninvasive speech
+tests. \emph{IEEE Transactions on Biomedical Engineering}, 57(4):884--893, 2010.
+doi:10.1109/TBME.2009.2036000.
+
+\bibitem{sakar2019}
+C.~O. Sakar, G.~Serbes, A.~Gunduz, H.~C. Tunc, H.~Nizam, B.~E. Sakar, M.~Tutuncu,
+T.~Aydin, M.~E. Isenkul, and H.~Apaydin.
+A comparative analysis of speech signal processing algorithms for Parkinson's
+disease classification and the use of the tunable Q-factor wavelet transform.
+\emph{Applied Soft Computing}, 74:255--263, 2019.
+doi:10.1016/j.asoc.2018.10.022.
+
+\bibitem{tsanas2012}
+A.~Tsanas, M.~A. Little, P.~E. McSharry, J.~Spielman, and L.~O. Ramig.
+Novel speech signal processing algorithms for high-accuracy classification of
+Parkinson's disease. \emph{IEEE Transactions on Biomedical Engineering},
+59(5):1264--1271, 2012.
+
+\bibitem{geirhos2020}
+R.~Geirhos, J.-H. Jacobsen, C.~Michaelis, R.~Zemel, W.~Brendel, M.~Bethge, and
+F.~A. Wichmann.
+Shortcut learning in deep neural networks. \emph{Nature Machine Intelligence},
+2(11):665--673, 2020. doi:10.1038/s42256-020-00257-z.
+
+\bibitem{kapoor2023}
+S.~Kapoor and A.~Narayanan.
+Leakage and the reproducibility crisis in machine-learning-based science.
+\emph{Patterns}, 4(9):100804, 2023. doi:10.1016/j.patter.2023.100804.
+
+\bibitem{gunduz2019}
+H.~Gunduz.
+Deep learning-based Parkinson's disease classification using vocal feature sets.
+\emph{IEEE Access}, 7:115540--115551, 2019.
+doi:10.1109/ACCESS.2019.2936564.
+
+\bibitem{escobar2023}
+D.~Escobar-Grisales, C.~D. R\'ios-Urrego, and J.~R. Orozco-Arroyave.
+Deep learning and artificial intelligence applied to model speech and language in
+Parkinson's disease. \emph{Diagnostics}, 13(13):2163, 2023.
+doi:10.3390/diagnostics13132163.
+
+\end{thebibliography}
+
+\end{document}

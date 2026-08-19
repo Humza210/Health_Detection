@@ -31,18 +31,30 @@ module is wired into the platform shell.
 
 ### Research outputs
 
-- **Neuro / Parkinson's voice screening:** a multi-task MLP + XGBoost ensemble
-  over a 26-d acoustic feature contract, trained on three open PD voice
-  corpora (UCI Little, UCI Telemonitoring, Sakar 2018; 325 biological
-  subjects, 6 826 recordings) reported **AUC 0.978 ± 0.009 on 5-fold
-  cross-validation grouped by subject id** — against the Sakar 2018
-  single-corpus baseline (0.88). See [`paper/`](./paper/) for the
-  manuscript and
+- **Neuro / Parkinson's voice screening — corpus-identity leakage.** A
+  multi-task MLP + XGBoost ensemble over a 26-d acoustic feature contract,
+  trained on three pooled open PD voice corpora (UCI Little, UCI
+  Telemonitoring, Sakar 2018), originally reported a high AUC under what
+  was described as subject-disjoint 5-fold CV. **That result did not
+  survive audit and should not be cited.** The pooled set is 96.5%
+  positive, the folds were not in fact subject-disjoint, and corpus
+  identity is recoverable from the shared acoustic features at AUC
+  0.999–1.000 — so a model nominally detecting dysphonia can reach ceiling
+  performance by detecting recording protocol. Under leave-one-corpus-out
+  the model transfers at or below chance; the honest within-corpus
+  estimate is **approximately 0.76**, below the Sakar 2018 single-corpus
+  baseline of 0.88.
+
+  The corrected analysis is
+  [`paper/corpus_identity_leakage.pdf`](./paper/corpus_identity_leakage.pdf),
+  with a runnable eight-protocol harness and its output in
+  [`paper/`](./paper/). The earlier manuscript is retained there, marked
+  superseded. See
   [`backend/ml/neuro/README.md`](./backend/ml/neuro/README.md) for the
   training runbook.
 
-  **Read that number with two caveats, and see "Reproducing the AUC
-  figure" below before citing it.**
+  **The two caveats below were written before the audit; the audit
+  supersedes them and quantifies what they left open.**
 
   1. *The grouping is not fully subject-disjoint.* The split
      (`colab_train_pd_voice_v2.ipynb` cell 16) is
@@ -63,11 +75,12 @@ module is wired into the platform shell.
      from Little, `mfcc_mean_1..5` only from Sakar 2018 — so "neither
      present" identifies Telemonitoring, which is 100% PD. Grouping by
      subject does not break this: subjects nest inside corpora, so every
-     fold sees all three corpora on both sides. An unknown share of the
-     0.978 is this shortcut rather than dysphonia. A leave-one-corpus-out
-     evaluation is the check that would separate them; it has now been
-     run, along with seven other protocols over the same pooled data —
-     see [`paper/`](./paper/).
+     fold sees all three corpora on both sides. The audit measured this
+     share directly: a classifier given only the *missingness mask* — no
+     acoustic values at all — reaches AUC 0.943, and corpus identity is
+     recoverable from the shared feature values at 0.999–1.000. The
+     shortcut is not a component of the reported figure; it is
+     substantially the whole of it.
 
   **Reproducing the AUC figure.** It is *not* reproducible from what is
   committed. The notebook is stored with **no cell outputs**, so the
@@ -170,8 +183,8 @@ Each telehealth session in Tessera produces:
    language switching for code-switching speakers. The Adolescent module's
    voice prompts are bilingual.
 10. **Prodromal Parkinson's screening (Neuro module).** A voice acoustic
-    ensemble (`POST /api/v1/neuro/screens/voice`, AUC 0.978 — see the
-    caveats under [Research outputs](#research-outputs)) plus a
+    ensemble (`POST /api/v1/neuro/screens/voice` — its reported AUC is
+    superseded, see [Research outputs](#research-outputs)) plus a
     facial-hypomimia head (`/screens/face`, dense optical flow over the
     face crop, after Bandini et al. *Cortex* 2017), combined by
     `POST /screens/fuse` into a single risk band. The defensible
@@ -406,19 +419,22 @@ frontend/
 .do/app.yaml       # DO App Platform spec
 MODULES.md         # module architecture + how to wire a new module
 PRIVACY.md         # compliance posture + BAA roadmap
-paper/             # research manuscript + leakage reproducibility harness
+paper/             # leakage manuscript (current) + superseded manuscript
+                   # + reproducibility harness and results
 ```
 
 ---
 
 ## Reproducibility
 
-The leakage analysis behind the Parkinson's voice numbers ships as a
-runnable harness: [`paper/pd_leakage_experiment.py`](./paper/pd_leakage_experiment.py)
+The corpus-identity leakage analysis ships as a manuscript
+([`paper/corpus_identity_leakage.pdf`](./paper/corpus_identity_leakage.pdf),
+source alongside it) plus a runnable harness:
+[`paper/pd_leakage_experiment.py`](./paper/pd_leakage_experiment.py)
 evaluates eight protocols over the same pooled data and the same model,
 changing only the split, and [`paper/results.json`](./paper/results.json)
-holds the run reported in the manuscript. No corpora are vendored — all
-three are fetched from their public sources at runtime; see
+holds the run reported in the paper. No corpora are vendored — all three
+are fetched from their public sources at runtime; see
 [`paper/README.md`](./paper/README.md) to run it.
 
 ---
