@@ -65,8 +65,9 @@ module is wired into the platform shell.
      subject does not break this: subjects nest inside corpora, so every
      fold sees all three corpora on both sides. An unknown share of the
      0.978 is this shortcut rather than dysphonia. A leave-one-corpus-out
-     evaluation is the check that would separate them; it has not been
-     run.
+     evaluation is the check that would separate them; it has now been
+     run, along with seven other protocols over the same pooled data —
+     see [`paper/`](./paper/).
 
   **Reproducing the AUC figure.** It is *not* reproducible from what is
   committed. The notebook is stored with **no cell outputs**, so the
@@ -121,6 +122,7 @@ module is wired into the platform shell.
 - [Local development](#local-development)
 - [Deployment](#deployment)
 - [Project layout](#project-layout)
+- [Reproducibility](#reproducibility)
 - [License](#license)
 
 ---
@@ -404,8 +406,20 @@ frontend/
 .do/app.yaml       # DO App Platform spec
 MODULES.md         # module architecture + how to wire a new module
 PRIVACY.md         # compliance posture + BAA roadmap
-paper/             # research manuscript (Parkinson's voice screening)
+paper/             # research manuscript + leakage reproducibility harness
 ```
+
+---
+
+## Reproducibility
+
+The leakage analysis behind the Parkinson's voice numbers ships as a
+runnable harness: [`paper/pd_leakage_experiment.py`](./paper/pd_leakage_experiment.py)
+evaluates eight protocols over the same pooled data and the same model,
+changing only the split, and [`paper/results.json`](./paper/results.json)
+holds the run reported in the manuscript. No corpora are vendored — all
+three are fetched from their public sources at runtime; see
+[`paper/README.md`](./paper/README.md) to run it.
 
 ---
 
