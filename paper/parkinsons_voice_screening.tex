@@ -31,6 +31,45 @@ Parkinson's Disease Voice Screening}}
 \date{\today}
 
 \begin{document}
+
+% ---------------------------------------------------------------------------
+% Supersession notice. Added after the leakage audit; see
+% paper/pd_leakage_experiment.py and paper/results.json.
+% ---------------------------------------------------------------------------
+\begin{center}
+\fcolorbox{red!70!black}{red!5}{%
+\begin{minipage}{0.93\textwidth}
+\vspace{2pt}
+\textbf{\large\textcolor{red!70!black}{SUPERSEDED --- do not cite the
+performance figures in this manuscript.}}
+\medskip
+
+The AUC of $0.978$ reported here is inflated by evaluation artifacts
+identified in a subsequent analysis. The cross-validation was not in fact
+subject-disjoint: the grouping key for the UCI ``Parkinsons'' corpus is
+per-recording, so one speaker's recordings straddle folds. The pooled
+class ratio is $96.5\%$ positive, which makes AUC uninformative on this
+data. And corpus identity is recoverable from the acoustic features alone
+at AUC $0.999$--$1.000$ --- and is near-collinear with the label, since
+the Telemonitoring corpus is labelled entirely positive and supplies
+$86\%$ of the rows.
+
+\medskip
+Under within-corpus evaluation, where no corpus shortcut is available,
+the estimate falls to approximately $0.76$.
+
+\medskip
+See \texttt{paper/} for the corrected analysis --- the harness
+(\texttt{pd\_leakage\_experiment.py}), its output
+(\texttt{results.json}), and \texttt{paper/README.md}. This manuscript is
+retained for transparency and should not be cited for its performance
+figures.
+\vspace{2pt}
+\end{minipage}}
+\end{center}
+
+\bigskip
+
 \maketitle
 
 \begin{abstract}
